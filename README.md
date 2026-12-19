@@ -15,7 +15,7 @@ your screen brightness. No config files, no console window: install it and it ju
 
 ![deej Studio (light)](docs/screenshot-light.png)
 
-> ✅ **Safe to install** — scanned clean by every antivirus on VirusTotal. [See the scan ↓](#-is-it-safe)
+> ✅ **Safe to install** — scanned clean by every antivirus on VirusTotal. [See the scan ↓](#️-is-it-safe)
 
 ## ⬇ Download
 
