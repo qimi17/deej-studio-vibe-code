@@ -1,4 +1,6 @@
-# deej Studio
+<p align="center"><img src="docs/logo.png" alt="QMIK" width="640"></p>
+
+<h1 align="center"><img src="docs/icon.png" width="44" align="top"> deej Studio</h1>
 
 A clean, Apple-style Windows app for a DIY **Arduino Nano volume mixer**: 5 knobs, an OLED screen and buttons.
 Turn a knob to change the volume of anything: your whole PC, one app, your mic, a specific headset, or even
