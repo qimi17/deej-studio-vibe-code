@@ -15,8 +15,7 @@ your screen brightness. No config files, no console window: install it and it ju
 
 ![deej Studio (light)](docs/screenshot-light.png)
 
-> ✅ **Safe to install.** This app has been scanned with [VirusTotal](https://www.virustotal.com/gui/file/077bd5469156c495b0506f067a9a2e18068d19c90a7d4548331bfb6d85ec6a67?nocache=1)
-> and **no security vendors flagged it as malicious (0/57)**. The full source code is here for anyone to read.
+> ✅ **Safe to install** — scanned clean by every antivirus on VirusTotal. [See the scan ↓](#-is-it-safe)
 
 ## ⬇ Download
 
@@ -30,6 +29,35 @@ your screen brightness. No config files, no console window: install it and it ju
 | **Arduino sketch** | Included: Start menu → **deej Studio Arduino sketch** |
 
 > Windows may show *"Windows protected your PC"* because the app isn't code-signed.
+> Click **More info → Run anyway**.
+
+---
+
+## 🛡️ Is it safe?
+
+**Yes.** The installer was scanned with **[VirusTotal](https://www.virustotal.com/gui/file/077bd5469156c495b0506f067a9a2e18068d19c90a7d4548331bfb6d85ec6a67?nocache=1)**,
+which runs the file through **57 different antivirus engines** at once (Microsoft Defender, Kaspersky, Avast,
+Bitdefender and more). **None of them flagged it as malicious.**
+
+[![VirusTotal: 0 of 57 security vendors flagged this file](docs/virustotal.png)](https://www.virustotal.com/gui/file/077bd5469156c495b0506f067a9a2e18068d19c90a7d4548331bfb6d85ec6a67?nocache=1)
+
+> **0 / 57 — No security vendors flagged this file as malicious.**
+> 🔗 **Check it yourself:** [full VirusTotal report](https://www.virustotal.com/gui/file/077bd5469156c495b0506f067a9a2e18068d19c90a7d4548331bfb6d85ec6a67?nocache=1)
+> &nbsp;·&nbsp; File: `deej Studio Setup.exe` (v2.2)
+> &nbsp;·&nbsp; SHA-256: `077bd5469156c495b0506f067a9a2e18068d19c90a7d4548331bfb6d85ec6a67`
+
+**What is VirusTotal?** It's a free Google-owned service that scans any file with dozens of antivirus programs
+and shows the combined result. A green *0 / 57* means every engine considers the file clean.
+
+**Why trust this app?**
+
+- ✅ **0 / 57 on VirusTotal** — click the report above to verify the live result.
+- ✅ **Open source** — all the code is in this repo for anyone to read.
+- ✅ **Built in the open** — the `.exe` is built automatically by [GitHub Actions](.github/workflows/build.yml)
+  from this code, so the download matches what you see here.
+
+> ℹ️ Windows may still warn *"Windows protected your PC"* on first run. That's **SmartScreen**, and it appears
+> for any new app that hasn't paid for a code-signing certificate (~$100–400/year) — it is **not** a virus warning.
 > Click **More info → Run anyway**.
 
 ---
