@@ -26,7 +26,8 @@ if errorlevel 1 ( echo   Package install failed - check your internet. & pause &
 :: ---- 3. Build deej Studio.exe ----------------------------------------------
 echo   [2/3] Building deej Studio.exe (takes a minute or two)...
 %PY% -m PyInstaller --noconfirm --clean --log-level WARN ^
-    --windowed --name "deej Studio" --icon icon.ico ^
+    --windowed --noupx --name "deej Studio" --icon icon.ico ^
+    --version-file version_info.txt ^
     --hidden-import pycaw.pycaw --hidden-import pycaw.utils ^
     --hidden-import comtypes.stream --hidden-import win32timezone ^
     --hidden-import wmi --collect-submodules screen_brightness_control ^
