@@ -1,94 +1,321 @@
 # deej Studio
 
-A clean, Apple-style desktop app for a DIY **Arduino Nano volume mixer**: 5 knobs, an OLED screen and buttons.
-Each knob controls whatever you choose: master volume, an app (Spotify, Discord, your browser…), the mic,
-a specific headset or speaker, or even screen brightness. No config files, no console window.
+A clean, Apple-style Windows app for a DIY **Arduino Nano volume mixer**: 5 knobs, an OLED screen and buttons.
+Turn a knob to change the volume of anything: your whole PC, one app, your mic, a specific headset, or even
+your screen brightness. No config files, no console window: install it and it just works.
 
-![deej Studio (dark)](docs/screenshot-dark.png)
+![deej Studio (light)](docs/screenshot-light.png)
 
-## Download
+## ⬇ Download
 
-**[⬇ Download the latest installer](../../releases/latest)**, then run **`deej Studio Setup.exe`** → Next → Install.
+**[Get the latest installer](../../releases/latest)**, then run **`deej Studio Setup.exe`** → Next → Install.
 
-- Windows 10/11. No Python or admin rights needed.
-- Windows may say *"Windows protected your PC"* because the app isn't code-signed. Click **More info → Run anyway**.
-- Prefer no install? Download **`deej Studio portable.zip`**, unzip it and run `deej Studio.exe`.
-- The Arduino sketch is included: Start menu → **deej Studio Arduino sketch**.
+| | |
+|---|---|
+| **Works on** | Windows 10 / 11 |
+| **Needs** | Nothing else. No Python, no admin rights |
+| **No install?** | Download **`deej Studio portable.zip`**, unzip it, run `deej Studio.exe` |
+| **Arduino sketch** | Included: Start menu → **deej Studio Arduino sketch** |
 
-## Features
+> Windows may show *"Windows protected your PC"* because the app isn't code-signed.
+> Click **More info → Run anyway**.
 
-- **Knobs:** each one can control master volume, the microphone, any app, *everything else*, the active window,
-  system sounds, a specific speaker/headset/mic, or screen brightness (DDC/CI monitors too).
-- **Drag to arrange:** put the knob cards in the same order as your real mixer; the OLED follows.
-- **Calibrate:** turn all knobs down → *Set 0%*, all up → *Set 100%*. Every knob then reaches exactly 0 and 100.
-- **Buttons:** wire buttons to any of D2–D12 and press them, and they show up by themselves. Choose what a
-  *press* and a *hold* do: mute mic / speakers / system sounds / a knob, play-pause, next, previous,
-  any keyboard shortcut, or open an app or website.
-- **Mixer screen:** a NANARI intro, live bars, and a **GIF that plays when the mixer is idle**. The GIF can be
-  streamed from the app or **stored on the Nano itself**. The app compresses it to fit and shows the frames,
-  flash and RAM it uses.
-- **Volume popup:** the normal Windows volume popup for the master knob, or a clean floating popup for every knob.
-- **Audio devices:** pick which speaker/headset *Master* controls and which mic *Microphone* controls.
-- Light and dark mode, starts with Windows (optional), lives in the tray, auto-detects the Nano and reconnects.
+---
 
-<p float="left">
-  <img src="docs/screenshot-light.png" width="56%" />
-  <img src="docs/mixer-screen.png" width="34%" />
-</p>
+## Contents
 
-## Hardware
+1. [Main window](#1-main-window)
+2. [Setting up a knob](#2-setting-up-a-knob)
+3. [Arranging the knobs](#3-arranging-the-knobs)
+4. [Calibration](#4-calibration)
+5. [Mixer buttons](#5-mixer-buttons)
+6. [Volume popup](#6-volume-popup)
+7. [The mixer's screen (OLED) and GIFs](#7-the-mixers-screen-oled-and-gifs)
+8. [Audio devices (headset / speakers / mic)](#8-audio-devices-headset--speakers--mic)
+9. [Settings](#9-settings)
+10. [Light and dark mode](#10-light-and-dark-mode)
+11. [Hardware and wiring](#11-hardware-and-wiring)
+12. [Uploading the Arduino sketch](#12-uploading-the-arduino-sketch)
+13. [Building from source](#13-building-from-source)
+14. [Troubleshooting](#14-troubleshooting)
+
+---
+
+## 1. Main window
+
+![Main window](docs/main-muted-button.png)
+
+- **Status line** (top left): a green dot means *Connected · COM3*. deej Studio **finds the Arduino by itself** and
+  **reconnects automatically** if you unplug it. Orange means it's looking for the mixer; red explains a problem
+  (for example, another app is using the COM port).
+- **Knob cards**: one per knob, in the same order as your real mixer.
+  - The **pin badge** (A3, A0…) shows which Arduino pin the knob is wired to.
+  - The **ring** shows how far the knob is turned, live, in each knob's own colour.
+  - The **name** and **what it controls** are written under the ring.
+  - **MUTED** appears in red when a button has muted that knob.
+- **Buttons**: every button on your mixer, with what a *press* and a *hold* do. A card **lights up blue** while
+  you press the real button.
+- **Calibrate**, **Mixer screen** and **Settings** are at the top right.
+- **Closing the window keeps it running in the system tray.** Click the tray icon to open it again;
+  right-click it → *Quit* to close it fully.
+
+---
+
+## 2. Setting up a knob
+
+Click any knob card (or **Edit**) to choose what it controls. A knob can control **several things at once**.
+
+| Playing now | System | Devices |
+|---|---|---|
+| ![](docs/knob-editor.png) | ![](docs/knob-editor-system.png) | ![](docs/knob-editor-devices.png) |
+
+- **Name**: what the card shows (for example *Music*, *Game*, *Chat*).
+- **This knob controls**: everything this knob changes. Press the red **−** to remove one.
+- **Add** tabs:
+  - **Playing now**: apps that are making sound right now. Click one to add it.
+  - **Popular**: Chrome, Edge, Firefox, Spotify, Discord, Teams, Zoom, Steam, OBS, WhatsApp and more.
+  - **System**:
+    | Target | What it does |
+    |---|---|
+    | Master volume | Your whole PC's volume |
+    | Microphone | Your mic's input level |
+    | Everything else | Every app that isn't on another knob |
+    | Active window | Whichever app you're using right now |
+    | System sounds | Windows alerts and notification sounds |
+    | Screen brightness | All monitors that support it, including external ones (DDC/CI) |
+  - **Devices**: a specific **speaker, headset or microphone**, for example one knob for your headset and
+    another for your speakers.
+  - **Other**: type any program name, such as `valorant.exe` (Task Manager → Details shows the name).
+- App volume works **on whichever device the app is playing through**, not just the Windows default.
+
+---
+
+## 3. Arranging the knobs
+
+**Drag a knob card left or right** so the order on screen matches the real knobs on your mixer.
+The order is saved, and **the bars on the mixer's OLED follow the same order**.
+
+---
+
+## 4. Calibration
+
+![Calibration](docs/calibrate.png)
+
+Cheap potentiometers often stop at 2% or 98% instead of 0 and 100. Calibration fixes that:
+
+1. Click **Calibrate** at the top right.
+2. Turn **every knob all the way down** → **Set 0%**.
+3. Turn **every knob all the way up** → **Set 100%**.
+
+You'll see each pin's live reading (0–1023) while you do it. Afterwards every knob reaches **exactly 0% and 100%**.
+A knob that's wired backwards is fixed by this too. **Reset to default** undoes it.
+
+Even without calibrating, the last few percent at each end snap to 0 and 100.
+
+---
+
+## 5. Mixer buttons
+
+![Button editor](docs/button-editor.png)
+
+Wire a button between any pin from **D2 to D12** and **GND**, then just **press it**. It appears in the app by
+itself with its pin (for example *D3*). Click its card to choose what it does:
+
+- **When pressed**: a quick tap.
+- **When held**: hold it for more than 0.6 s. Each button can do two different things.
+
+| Action | What it does |
+|---|---|
+| Mute / unmute microphone | Toggles your mic |
+| Mute / unmute speakers | Toggles the master volume |
+| Mute / unmute system sounds | Silences Windows alerts |
+| Mute / unmute a knob | Mutes everything on one knob (the card shows **MUTED**) |
+| Play / pause, Next track, Previous track | Media keys, which work with Spotify, YouTube and so on |
+| Keyboard shortcut | Click the box and press any shortcut, such as `Ctrl+Shift+M` for Teams mute |
+| Open an app or website | Pick an `.exe` or type a web address |
+| Forget this button | Removes it from the list |
+
+> ⚠ Don't wire buttons to **D0 or D1**. Those are the USB pins the PC uses to talk to the Nano.
+
+---
+
+## 6. Volume popup
+
+| Floating (light) | Floating (dark) | Button feedback |
+|---|---|---|
+| ![](docs/popup-volume.png) | ![](docs/popup-dark.png) | ![](docs/popup-mic-muted.png) |
+
+Choose in **Settings → Volume popup**:
+
+- **Windows**: turning the knob that controls *Master volume* shows **the normal Windows volume popup**, just
+  like the keyboard volume keys.
+- **Floating**: a clean popup at the bottom of the screen for **every knob**, showing its name, icon, level and
+  colour. It also confirms button actions such as *Microphone muted* or *Play / pause*.
+- **Off**: no popup.
+
+---
+
+## 7. The mixer's screen (OLED) and GIFs
+
+| Start-up | Knob bars | Button pressed |
+|---|---|---|
+| ![](docs/oled-intro.png) | ![](docs/oled-bars.png) | ![](docs/oled-button.png) |
+
+The 128×64 OLED on the mixer shows:
+
+- **Start-up:** a twinkling **NANARI** intro.
+- **Bars:** one bar per knob with its percentage, in the same order as the app.
+- **Button feedback:** a little *BTN D3* label when you press a button.
+- **Sleep:** after **5 seconds** without touching anything, it plays a **GIF**, or turns off if you don't use one.
+  Turning a knob (a real turn, not jitter) or pressing a button wakes it straight away.
+
+![Mixer screen](docs/mixer-screen.png)
+
+Click **Mixer screen** in the app:
+
+- **Choose GIF…**: any GIF, or a still picture (PNG/JPG). The preview shows **exactly how it will look** on
+  the black-and-white screen.
+- **Play when the mixer is asleep**: switch the GIF on or off.
+- **Look**: *Smooth* keeps shading (dithered); *Sharp* is pure black and white.
+- **Size**: *Fit* shows the whole picture; *Fill* crops it to fill the screen.
+- **Invert colors**.
+- **Show on mixer now**: plays it immediately, so you don't have to wait 5 seconds.
+- The status line tells you whether the mixer's sketch is up to date and how many frames per second are playing.
+
+### Store the GIF on the mixer itself
+
+The GIF can be **saved into the Nano's own memory**, so it plays **even when the PC app is closed**.
+
+| | The Nano has | The GIF uses |
+|---|---|---|
+| RAM | 2 KB (the screen already uses 1 KB) | **Nothing extra.** Frames unpack straight into the screen buffer |
+| Flash | ~30 KB (the sketch uses ~19 KB) | The free space, usually **~11 KB** |
+| One raw frame | 128 × 64 = 1,024 bytes | Typically **100–400 bytes** after compression |
+
+The app **compresses** each frame: repeated bytes are stored once, and most frames store only what changed
+since the previous one. If it still doesn't fit, it keeps every 2nd or 3rd frame and makes each one last
+longer, so **the animation plays at the same speed**. The **Store on the mixer** box shows the frames, flash used,
+speed and RAM before you save.
+
+1. Choose your GIF → **Save to Arduino sketch…**. The first time, pick the `deej_studio_mixer.ino` you upload from.
+   This writes `sleep_gif.h` next to it.
+2. Quit deej Studio, then upload the sketch in the Arduino IDE.
+3. The IDE prints *"Sketch uses X bytes … Maximum is Y"*. Set **Free space on the Nano** to Y − X for the
+   most frames. If it says *too big*, lower that number and save again.
+
+**Clear mixer GIF** removes it. Order of priority when the mixer sleeps:
+**stored GIF → GIF streamed from the app → screen off.**
+
+---
+
+## 8. Audio devices (headset / speakers / mic)
+
+In **Settings → Audio devices**:
+
+- **Master volume**: which speaker or headset the *Master* knob controls, or **Windows default** to follow
+  whatever Windows is using.
+- **Microphone**: which mic the *Microphone* knob and the mute button control.
+
+To give a headset and speakers **their own knobs**, edit a knob → **Devices** tab.
+
+---
+
+## 9. Settings
+
+![Settings](docs/settings.png)
+
+| Setting | What it does |
+|---|---|
+| **Port** | *Automatic* finds the Nano (CH340, FTDI, original Arduino). Or pick a COM port |
+| **Speed** | *Automatic* tries 250000, 115200 and 9600 baud, so it also works with the original deej sketch |
+| **Audio devices** | See [section 8](#8-audio-devices-headset--speakers--mic) |
+| **Calibrate** | See [section 4](#4-calibration) |
+| **Reverse direction** | If turning right makes it quieter |
+| **Smoothing** | Low / Medium / High. Stops jitter while a knob is still; turning always reacts instantly |
+| **Volume popup** | Off / Windows / Floating. See [section 6](#6-volume-popup) |
+| **Appearance** | System / Light / Dark |
+| **Open at login** | Starts quietly in the tray when Windows starts |
+
+Settings are saved automatically to `%USERPROFILE%\.deej_studio\config.json`.
+
+---
+
+## 10. Light and dark mode
+
+![Dark mode](docs/screenshot-dark.png)
+
+**Settings → Appearance**: *System* follows Windows, or force *Light* or *Dark*. The title bar, popups and
+every window switch together.
+
+---
+
+## 11. Hardware and wiring
 
 | Part | Connection |
-|------|------------|
-| Arduino Nano | USB to the PC |
-| 5 × potentiometer (10 kΩ) | middle pins to **A0, A1, A2, A3, A7**; outer pins to 5V and GND |
-| SSD1306 128×64 OLED (I2C, 0x3C) | SDA → **A4**, SCL → **A5**, VCC → 5V, GND → GND |
-| Buttons (optional) | between any of **D2–D12** and **GND** (no resistor needed) |
+|---|---|
+| Arduino Nano (ATmega328P) | USB to the PC |
+| 5 × potentiometer (10 kΩ linear) | Middle pin → **A0, A1, A2, A3, A7**; outer pins → 5V and GND |
+| SSD1306 128×64 OLED, I2C, address 0x3C | SDA → **A4**, SCL → **A5**, VCC → 5V, GND → GND |
+| Buttons (optional, up to 11) | Between any of **D2–D12** and **GND**. No resistor needed (internal pull-up) |
 
-⚠ Don't use **D0 or D1** for buttons. They're the USB serial pins.
+Messages between the Nano and the app (250000 baud):
 
-### Upload the sketch
+| From | Message | Meaning |
+|---|---|---|
+| Nano | `512\|1023\|0\|300\|800` | Knob readings (0–1023) |
+| Nano | `B3:1` / `B3:0` | Button on D3 pressed / released |
+| Nano | `N` | Asleep, send the next GIF frame |
+| App | `O3,0,4,1,2` | Order of the bars on the OLED (saved in the Nano) |
+| App | `L1` / `G1` | Stored GIF on / GIF streaming on |
 
-1. Install the [Arduino IDE](https://www.arduino.cc/en/software) and, in *Library Manager*,
+---
+
+## 12. Uploading the Arduino sketch
+
+1. Install the [Arduino IDE](https://www.arduino.cc/en/software). In *Library Manager*, install
    **Adafruit SSD1306** and **Adafruit GFX Library**.
-2. Open `deej_studio_mixer/deej_studio_mixer.ino`, choose *Board: Arduino Nano* and your COM port, and upload.
-   (Quit deej Studio first so the COM port is free.)
-3. Knob order on the screen: change `barOrder` near the top of the sketch, or just drag the cards in the app.
+2. **Quit deej Studio** (tray → Quit) so the COM port is free.
+3. Open `deej_studio_mixer/deej_studio_mixer.ino`, choose *Board: Arduino Nano* and your port, and click **Upload**.
+4. Unplug and replug the mixer. You should see the **NANARI** intro.
 
-The sketch talks at 250000 baud: knobs send `512|1023|0|300|800`, buttons send `B3:1` / `B3:0`.
-The original [deej](https://github.com/omriharel/deej) sketch (`v|v|v|v|v` at 9600 baud) also works for the knobs.
+To change the default bar order in the sketch itself, edit `barOrder` near the top
+(0 = A0, 1 = A1, 2 = A2, 3 = A3, 4 = A7). While the app runs, it sends its own order.
 
-### Store a GIF on the mixer
+The original [deej](https://github.com/omriharel/deej) sketch also works for the knobs; buttons and the GIF need this one.
 
-In the app: **Mixer screen** → choose a GIF → **Save to Arduino sketch…**. This writes `sleep_gif.h` next to
-the `.ino`. Then upload the sketch again. The Nano plays the GIF from its own flash when idle, even with the
-PC app closed.
+---
 
-## Run or build from source
+## 13. Building from source
 
-- **Run:** install Python 3.10+, then double-click **`Install deej Studio.bat`** (installs the packages and
-  adds a desktop shortcut).
-- **Build the installer on your PC:** double-click **`Build installer.bat`**. The result is
-  `installer\Output\deej Studio Setup.exe`.
-- **Build on GitHub:** push a version tag and GitHub Actions builds the installer and attaches it to a
-  Release automatically:
+| Want to… | Do this |
+|---|---|
+| Run it from source | Install Python 3.10+, then double-click **`Install deej Studio.bat`** (packages + desktop shortcut) |
+| See errors | **`Troubleshoot.bat`** runs it with a console window |
+| Build the installer on your PC | **`Build installer.bat`**, which creates `installer\Output\deej Studio Setup.exe` |
+| Build it on GitHub | Create a release with a new tag (e.g. `v2.1`). GitHub Actions builds the installer and attaches it |
 
-  ```
-  git tag v2.0
-  git push origin v2.0
-  ```
+Built with Python, PyQt6, pycaw, pyserial, Pillow, screen-brightness-control, PyInstaller and Inno Setup.
 
-  You can also run it by hand: **Actions → Build Windows installer → Run workflow**.
+---
 
-## Troubleshooting
+## 14. Troubleshooting
 
-- **"Port is in use":** close `deej.exe`, the Arduino IDE Serial Monitor, or anything else using the COM port.
-- **No GIF / no NANARI at start-up:** the Nano has an old sketch. Upload `deej_studio_mixer.ino` again.
-  *Mixer screen* tells you whether the sketch is up to date, and **Show on mixer now** tests it straight away.
-- Settings: `%USERPROFILE%\.deej_studio\config.json`. Error log: `%USERPROFILE%\.deej_studio\log.txt`.
-- From source: run **`Troubleshoot.bat`** to see errors in a console window.
+| Problem | Fix |
+|---|---|
+| *"COM3 is being used by another app"* | Close `deej.exe`, the Arduino IDE Serial Monitor, or anything else using the port |
+| *"Found COM3, but no knob readings"* | The sketch isn't uploaded, or it uses an unusual speed. Upload `deej_studio_mixer.ino` |
+| No NANARI at start-up / GIF doesn't play | The Nano has an old sketch. *Mixer screen* says if it's out of date. Upload again |
+| Stored GIF doesn't play | Check *Play when the mixer is asleep* is on, and that you uploaded from the folder where `sleep_gif.h` was saved |
+| Knob doesn't reach 0% or 100% | Use **Calibrate** |
+| Turning right makes it quieter | **Settings → Reverse direction**, or calibrate |
+| App volume doesn't change | Make sure the app is playing sound, and check its name under *Playing now* |
+| Windows popup doesn't appear | Use **Settings → Volume popup → Floating** |
+
+Error log: `%USERPROFILE%\.deej_studio\log.txt`
+
+---
 
 ## Credits
 
-Inspired by [deej](https://github.com/omriharel/deej) by Omri Harel. deej Studio is a separate app
-with its own sketch, and it also works with deej's knob protocol.
+Inspired by [deej](https://github.com/omriharel/deej) by Omri Harel. deej Studio is a separate app with its own
+Arduino sketch, and it also understands deej's knob protocol.
