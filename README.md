@@ -6,7 +6,17 @@ A clean, Apple-style Windows app for a DIY **Arduino Nano volume mixer**: 5 knob
 Turn a knob to change the volume of anything: your whole PC, one app, your mic, a specific headset, or even
 your screen brightness. No config files, no console window: install it and it just works.
 
+<p align="center">
+  <a href="https://www.virustotal.com/gui/file/077bd5469156c495b0506f067a9a2e18068d19c90a7d4548331bfb6d85ec6a67?nocache=1">
+    <img src="https://img.shields.io/badge/VirusTotal-0%2F57%20clean-brightgreen?logo=virustotal&logoColor=white" alt="VirusTotal: 0/57 clean">
+  </a>
+  <img src="https://img.shields.io/badge/platform-Windows%2010%20%2F%2011-blue" alt="Windows 10/11">
+</p>
+
 ![deej Studio (light)](docs/screenshot-light.png)
+
+> ✅ **Safe to install.** This app has been scanned with [VirusTotal](https://www.virustotal.com/gui/file/077bd5469156c495b0506f067a9a2e18068d19c90a7d4548331bfb6d85ec6a67?nocache=1)
+> and **no security vendors flagged it as malicious (0/57)**. The full source code is here for anyone to read.
 
 ## ⬇ Download
 
