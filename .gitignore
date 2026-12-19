@@ -1,0 +1,12 @@
+# build output (GitHub Actions makes these — don't commit them)
+build/
+dist/
+*.spec
+installer/Output/
+
+# Python
+__pycache__/
+*.pyc
+
+# Arduino IDE
+deej_studio_mixer/build/

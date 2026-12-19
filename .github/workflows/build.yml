@@ -1,0 +1,66 @@
+# Builds "deej Studio Setup.exe" on GitHub's Windows machines.
+#  - Push a tag like v2.0  ->  the installer is attached to a GitHub Release automatically.
+#  - Or run it by hand: Actions tab -> "Build Windows installer" -> Run workflow
+#    (the files are then under that run's "Artifacts").
+name: Build Windows installer
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install packages
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pyinstaller
+
+      - name: Build deej Studio.exe
+        run: >
+          pyinstaller --noconfirm --clean --log-level WARN
+          --windowed --name "deej Studio" --icon icon.ico
+          --hidden-import pycaw.pycaw --hidden-import pycaw.utils
+          --hidden-import comtypes.stream --hidden-import win32timezone
+          --hidden-import wmi --collect-submodules screen_brightness_control
+          "deej Studio.pyw"
+
+      - name: Make the installer
+        shell: pwsh
+        run: |
+          Copy-Item icon.ico "dist\deej Studio\"
+          $version = "2.0"
+          if ("${{ github.ref_type }}" -eq "tag") { $version = "${{ github.ref_name }}".TrimStart("v") }
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) {
+            choco install innosetup -y --no-progress
+          }
+          & $iscc /Q "/DAppVersion=$version" "installer\deej_studio.iss"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          # also a portable zip (no install needed: unzip and run deej Studio.exe)
+          Compress-Archive -Path "dist\deej Studio\*" -DestinationPath "installer\Output\deej Studio portable.zip"
+          Get-ChildItem installer\Output
+
+      - name: Keep the files from this run
+        uses: actions/upload-artifact@v4
+        with:
+          name: deej-Studio-windows
+          path: installer/Output/*
+
+      - name: Publish the release
+        if: github.ref_type == 'tag'
+        uses: softprops/action-gh-release@v2
+        with:
+          files: installer/Output/*
+          generate_release_notes: true
