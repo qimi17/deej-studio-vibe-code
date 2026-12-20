@@ -12,7 +12,8 @@ import sys, os, json, time, threading, traceback, ctypes
 from pathlib import Path
 
 APP_NAME    = "deej Studio"
-APP_VERSION = "2.0"
+APP_VERSION = "2.3"
+GITHUB_REPO = "qimi17/deej-studio-vibe-code"
 APP_ID      = "deej.studio.mixer"
 FROZEN      = getattr(sys, "frozen", False)          # True when running as "deej Studio.exe"
 APP_DIR     = Path(sys.executable).resolve().parent if FROZEN else Path(__file__).resolve().parent
@@ -207,6 +208,7 @@ ACTIONS = [
     ("prev",        "Previous track"),
     ("keys",        "Keyboard shortcut"),
     ("open",        "Open an app or website"),
+    ("switch_output", "Switch output (speaker / headphone)"),
 ]
 ACTION_NAMES = dict(ACTIONS)
 
@@ -275,6 +277,9 @@ def describe_action(a, channels):
     if t == "open":
         tgt = a.get("target", "")
         return f"Open {Path(tgt).name if tgt and not tgt.startswith('http') else tgt or '(not set)'}"
+    if t == "switch_output":
+        n = len(a.get("outputs", []))
+        return f"Switch output ({n} device{'s' if n != 1 else ''})"
     return ACTION_NAMES.get(t, t).replace("Mute / unmute", "Mute")
 
 
@@ -440,6 +445,56 @@ def list_devices(flow):
     except Exception as e:
         log(f"list devices: {e}")
     return out
+
+
+# ── Switch the default output device (speaker <-> headphone) ────────────────
+# Windows has no public API for this, so we use the well-known (undocumented)
+# IPolicyConfig COM interface — the same method SoundVolumeView and others use.
+_policy_config = None
+
+
+def _get_policy_config():
+    global _policy_config
+    if _policy_config is not None:
+        return _policy_config
+    from ctypes import HRESULT, POINTER, c_void_p
+    from ctypes.wintypes import LPCWSTR, BOOL, DWORD
+    from comtypes import IUnknown, GUID, COMMETHOD, CoCreateInstance
+
+    class IPolicyConfig(IUnknown):
+        _iid_ = GUID("{f8679f50-850a-41cf-9c72-430f290290c8}")
+        _methods_ = (
+            COMMETHOD([], HRESULT, "GetMixFormat", (['in'], LPCWSTR, 'id'), (['out'], POINTER(c_void_p), 'f')),
+            COMMETHOD([], HRESULT, "GetDeviceFormat", (['in'], LPCWSTR, 'id'), (['in'], BOOL, 'd'), (['out'], POINTER(c_void_p), 'f')),
+            COMMETHOD([], HRESULT, "ResetDeviceFormat", (['in'], LPCWSTR, 'id')),
+            COMMETHOD([], HRESULT, "SetDeviceFormat", (['in'], LPCWSTR, 'id'), (['in'], c_void_p, 'e'), (['in'], c_void_p, 'm')),
+            COMMETHOD([], HRESULT, "GetProcessingPeriod", (['in'], LPCWSTR, 'id'), (['in'], BOOL, 'd'), (['out'], POINTER(c_void_p), 'a'), (['out'], POINTER(c_void_p), 'b')),
+            COMMETHOD([], HRESULT, "SetProcessingPeriod", (['in'], LPCWSTR, 'id'), (['in'], c_void_p, 'p')),
+            COMMETHOD([], HRESULT, "GetShareMode", (['in'], LPCWSTR, 'id'), (['out'], POINTER(c_void_p), 'm')),
+            COMMETHOD([], HRESULT, "SetShareMode", (['in'], LPCWSTR, 'id'), (['in'], c_void_p, 'm')),
+            COMMETHOD([], HRESULT, "GetPropertyValue", (['in'], LPCWSTR, 'id'), (['in'], BOOL, 'x'), (['in'], c_void_p, 'k'), (['out'], POINTER(c_void_p), 'v')),
+            COMMETHOD([], HRESULT, "SetPropertyValue", (['in'], LPCWSTR, 'id'), (['in'], BOOL, 'x'), (['in'], c_void_p, 'k'), (['in'], c_void_p, 'v')),
+            COMMETHOD([], HRESULT, "SetDefaultEndpoint", (['in'], LPCWSTR, 'id'), (['in'], DWORD, 'role')),
+            COMMETHOD([], HRESULT, "SetEndpointVisibility", (['in'], LPCWSTR, 'id'), (['in'], BOOL, 'v')),
+        )
+    CLSID_PolicyConfigClient = GUID("{870af99c-171d-4f9e-af0d-e63df40c2bc9}")
+    _policy_config = CoCreateInstance(CLSID_PolicyConfigClient, interface=IPolicyConfig, clsctx=CLSCTX_ALL)
+    return _policy_config
+
+
+def set_default_output(device_id):
+    """Make this endpoint the default playback device (console, multimedia, communications)."""
+    pc = _get_policy_config()
+    for role in (0, 1, 2):
+        pc.SetDefaultEndpoint(device_id, role)
+
+
+def current_default_output():
+    if not AUDIO_OK: return None
+    try:
+        return _enumerator().GetDefaultAudioEndpoint(E_RENDER, 1).GetId()
+    except Exception:
+        return None
 
 
 def get_all_sessions():
@@ -648,6 +703,8 @@ class AudioWorker(threading.Thread):
                         self.bridge.toggled.emit(kind, state)
                     elif cmd[0] == "mute":
                         engine.set_mute(cmd[1], cmd[2], cmd[3])
+                    elif cmd[0] == "set_output":
+                        set_default_output(cmd[1])
                 except Exception as e:
                     log(f"audio command {cmd[0]}: {e}")
             for targets, level, assigned, osd in jobs.values():
@@ -1475,6 +1532,12 @@ class ActionPicker(QWidget):
         browse = button("Browse…"); browse.clicked.connect(self._browse)
         ol.addWidget(self.target, 1); ol.addWidget(browse)
         self.extra.addWidget(ow)
+        dw = QWidget(); dl = QVBoxLayout(dw); dl.setContentsMargins(0, 0, 0, 0); dl.setSpacing(6)  # 4: outputs
+        dl.addWidget(label("Tick the outputs to cycle. Each press jumps to the next one.", 12, C["sub"], wrap=True))
+        self.outlist = QListWidget(); self.outlist.setFixedHeight(118)
+        dl.addWidget(self.outlist)
+        self.extra.addWidget(dw)
+        self._fill_outputs(action.get("outputs", []) if action.get("type") == "switch_output" else [])
 
         self.kind.currentIndexChanged.connect(self._kind_changed)
         self.kind.setCurrentIndex(max(0, self.kind.findData(action.get("type", "none"))))
@@ -1485,8 +1548,23 @@ class ActionPicker(QWidget):
         self._kind_changed()
 
     def _kind_changed(self, *_):
-        self.extra.setCurrentIndex({"mute_knob": 1, "keys": 2, "open": 3}.get(self.kind.currentData(), 0))
+        self.extra.setCurrentIndex({"mute_knob": 1, "keys": 2, "open": 3, "switch_output": 4}.get(self.kind.currentData(), 0))
         self.extra.setVisible(self.extra.currentIndex() != 0)
+
+    def _fill_outputs(self, selected):
+        self.outlist.clear(); seen = set()
+        for did, name, is_def in list_devices(E_RENDER):
+            it = QListWidgetItem(name + ("   ·  current" if is_def else ""))
+            it.setData(Qt.ItemDataRole.UserRole, did)
+            it.setFlags(it.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+            it.setCheckState(Qt.CheckState.Checked if did in selected else Qt.CheckState.Unchecked)
+            self.outlist.addItem(it); seen.add(did)
+        for did in selected:
+            if did not in seen:
+                it = QListWidgetItem(DEVICE_NAMES.get(did, "Output") + "   ·  not connected")
+                it.setData(Qt.ItemDataRole.UserRole, did)
+                it.setFlags(it.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+                it.setCheckState(Qt.CheckState.Checked); self.outlist.addItem(it)
 
     def _browse(self):
         f, _ = QFileDialog.getOpenFileName(self, "Choose an app", "C:\\Program Files" if IS_WIN else "",
@@ -1499,6 +1577,10 @@ class ActionPicker(QWidget):
         if t == "mute_knob": a["knob"] = self.knob.currentData()
         if t == "keys": a["keys"] = self.keys.keySequence().toString(QKeySequence.SequenceFormat.PortableText)
         if t == "open": a["target"] = self.target.text().strip()
+        if t == "switch_output":
+            a["outputs"] = [self.outlist.item(i).data(Qt.ItemDataRole.UserRole)
+                            for i in range(self.outlist.count())
+                            if self.outlist.item(i).checkState() == Qt.CheckState.Checked]
         return a
 
 
@@ -1541,7 +1623,7 @@ class ButtonCard(QFrame):
 
 class ButtonEditor(Sheet):
     def __init__(self, pin, data, channels, parent=None, order=None):
-        super().__init__(parent, f"Button D{pin}", 480, 520)
+        super().__init__(parent, f"Button D{pin}", 480, 600)
         self.pin, self.forget = pin, False
         root = QVBoxLayout(self); root.setContentsMargins(24, 22, 24, 20); root.setSpacing(8)
         root.addWidget(label(f"Button on D{pin}", 22, C["text"], 700))
@@ -2205,11 +2287,13 @@ class SettingsDialog(Sheet):
         self.popup = Segmented(["Off", "Windows", "Floating"],
                                ["off", "windows", "floating"].index(cfg.get("popup", "windows")))
         self.popup.changed.connect(self._changed)
+        self.upd_btn = button("Check now"); self.upd_btn.clicked.connect(self._check_updates)
         root.addWidget(self._group([
             ("Volume popup", "Windows: the normal Windows popup for the master knob. "
                              "Floating: a clean popup for every knob.", self.popup),
             ("Appearance", None, self.theme),
             ("Open at login", "Starts quietly in the tray when Windows starts", self.startup),
+            ("Updates", f"You have version {APP_VERSION}", self.upd_btn),
         ]))
         root.addSpacing(6)
         root.addWidget(label("Knobs read pins A0, A1, A2, A3 and A7 — the same as your Arduino sketch. "
@@ -2218,6 +2302,21 @@ class SettingsDialog(Sheet):
         br = QHBoxLayout(); br.addStretch()
         done = button("Done", "primary"); done.clicked.connect(self.accept); br.addWidget(done)
         root.addLayout(br)
+
+    def _check_updates(self):
+        self.upd_btn.setEnabled(False); self.upd_btn.setText("Checking…")
+        self._uchk = UpdateChecker(); self._uchk.result.connect(self._upd_result); self._uchk.start()
+
+    def _upd_result(self, info):
+        self.upd_btn.setEnabled(True); self.upd_btn.setText("Check now")
+        if isinstance(info, dict) and info.get("url"):
+            self.win._update_info = info; self.win._rebuild()
+            QMessageBox.information(self, APP_NAME,
+                f"Version {info['version']} is available.\n\nClose Settings and click “Update now” at the top.")
+        elif info is None:
+            QMessageBox.information(self, APP_NAME, f"You're up to date (version {APP_VERSION}).")
+        else:
+            QMessageBox.warning(self, APP_NAME, "Couldn't check for updates. Check your internet connection.")
 
     def _group(self, rows):
         card = Card(); v = QVBoxLayout(card); v.setContentsMargins(0, 0, 0, 0); v.setSpacing(0)
@@ -2302,6 +2401,67 @@ def app_icon():
     p.end(); return QIcon(px)
 
 
+# ─────────────────────────────────────────────────────────────────────────────
+#  Updates (checks GitHub releases; downloads + runs the new installer)
+# ─────────────────────────────────────────────────────────────────────────────
+def _ver_tuple(v):
+    v = (v or "").lower().lstrip("v").strip()
+    out = []
+    for part in v.split("."):
+        digits = "".join(c for c in part if c.isdigit())
+        out.append(int(digits) if digits else 0)
+    return tuple(out) or (0,)
+
+
+class UpdateChecker(QThread):
+    result = pyqtSignal(object)    # dict (update), None (up to date), or False (error)
+
+    def run(self):
+        try:
+            import urllib.request, json
+            req = urllib.request.Request(
+                f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest",
+                headers={"User-Agent": "deej-studio", "Accept": "application/vnd.github+json"})
+            with urllib.request.urlopen(req, timeout=12) as r:
+                data = json.loads(r.read().decode("utf-8"))
+            tag = data.get("tag_name", "")
+            if _ver_tuple(tag) <= _ver_tuple(APP_VERSION):
+                self.result.emit(None); return
+            url = None
+            for a in data.get("assets", []):
+                if a.get("name", "").lower().endswith(".exe"):
+                    url = a.get("browser_download_url"); break
+            self.result.emit({"version": tag.lstrip("vV"), "url": url,
+                              "page": data.get("html_url", f"https://github.com/{GITHUB_REPO}/releases/latest")})
+        except Exception as e:
+            log(f"update check: {e}"); self.result.emit(False)
+
+
+class UpdateDownloader(QThread):
+    progress = pyqtSignal(int)
+    done = pyqtSignal(object)      # path to installer, or None on failure
+
+    def __init__(self, url):
+        super().__init__(); self.url = url
+
+    def run(self):
+        try:
+            import urllib.request, tempfile
+            dest = os.path.join(tempfile.gettempdir(), "deej Studio Setup.exe")
+            req = urllib.request.Request(self.url, headers={"User-Agent": "deej-studio"})
+            with urllib.request.urlopen(req, timeout=30) as r:
+                total = int(r.headers.get("Content-Length", 0)); got = 0
+                with open(dest, "wb") as f:
+                    while True:
+                        chunk = r.read(65536)
+                        if not chunk: break
+                        f.write(chunk); got += len(chunk)
+                        if total: self.progress.emit(min(100, int(got * 100 / total)))
+            self.done.emit(dest)
+        except Exception as e:
+            log(f"update download: {e}"); self.done.emit(None)
+
+
 class MainWindow(QWidget):
     def __init__(self):
         super().__init__()
@@ -2324,6 +2484,7 @@ class MainWindow(QWidget):
         self._status = ("searching", "")
         self.connected = False
         self._update_assigned()
+        self._update_info = None; self._update_dl = None
 
         self._save_t = QTimer(self); self._save_t.setSingleShot(True)
         self._save_t.timeout.connect(lambda: save_config(self.cfg))
@@ -2346,6 +2507,8 @@ class MainWindow(QWidget):
 
         self._poll_t = QTimer(self); self._poll_t.timeout.connect(self._poll); self._poll_t.start(15)
         self._setup_tray()
+        self._chk = UpdateChecker(); self._chk.result.connect(self._on_update_result)
+        QTimer.singleShot(2500, self._chk.start)
         try:
             QApplication.styleHints().colorSchemeChanged.connect(self._system_theme_changed)
         except Exception:
@@ -2381,6 +2544,9 @@ class MainWindow(QWidget):
             warn.setStyleSheet(f"background:{C['warn_bg']};color:{C['warn_fg']};border:1px solid {C['warn_border']};"
                                "border-radius:10px;padding:10px 14px;font-size:13px;")
             root.addWidget(warn)
+
+        if self._update_info:
+            self._add_update_banner(root)
 
         self.row = QHBoxLayout(); self.row.setSpacing(16)
         self.cards = []
@@ -2654,6 +2820,15 @@ class MainWindow(QWidget):
                 self._toast("open", f"Opening {Path(tgt).stem if not tgt.startswith('http') else tgt}")
             except Exception as e:
                 log(f"open {tgt}: {e}"); self._toast("open", "Couldn't open it")
+        elif t == "switch_output":
+            devs = list_devices(E_RENDER); names = {d[0]: d[1] for d in devs}
+            sel = [i for i in a.get("outputs", []) if i in names]
+            if not sel:
+                self._toast("speaker", "No selected output is plugged in"); return
+            cur = current_default_output()
+            nxt = sel[(sel.index(cur) + 1) % len(sel)] if cur in sel else sel[0]
+            self.audio.command("set_output", nxt)
+            self._toast("speaker", f"Output → {names.get(nxt, 'device')}")
 
     def _on_toggled(self, kind, state):
         icon, name = {"mic": ("mic", "Microphone"), "master": ("speaker", "Speakers"),
@@ -2664,6 +2839,60 @@ class MainWindow(QWidget):
     def _toast(self, icon, text, muted=False):
         if self.cfg.get("popup", "windows") != "off":
             self.hud.show_message(icon, text, muted)
+
+    # --- updates
+    def _on_update_result(self, info):
+        if isinstance(info, dict) and info.get("url"):
+            self._update_info = info
+            self._rebuild()                       # re-render so the banner shows
+
+    def _add_update_banner(self, root):
+        info = self._update_info
+        bar = QFrame()
+        c = QColor(C["blue"])
+        bar.setStyleSheet(f"QFrame{{background:rgba({c.red()},{c.green()},{c.blue()},0.10);"
+                          f"border:1px solid rgba({c.red()},{c.green()},{c.blue()},0.40);border-radius:10px;}}")
+        h = QHBoxLayout(bar); h.setContentsMargins(16, 10, 12, 10); h.setSpacing(10)
+        dot = QLabel("↑"); dot.setStyleSheet(f"color:{C['blue']};font-size:16px;font-weight:800;background:transparent;")
+        h.addWidget(dot)
+        self._upd_label = label(f"Update available — version {info['version']}", 13, C["text"], 600)
+        h.addWidget(self._upd_label); h.addStretch()
+        wn = button("What's new", "link"); wn.clicked.connect(lambda: self._open_url(info.get("page")))
+        self._upd_btn = button("Update now", "primary"); self._upd_btn.clicked.connect(self._start_update)
+        h.addWidget(wn); h.addWidget(self._upd_btn)
+        root.addWidget(bar)
+
+    def _start_update(self):
+        info = self._update_info or {}
+        if not info.get("url"):
+            self._open_url(info.get("page")); return
+        self._upd_btn.setEnabled(False); self._upd_btn.setText("Downloading… 0%")
+        self._update_dl = UpdateDownloader(info["url"])
+        self._update_dl.progress.connect(lambda pct: self._upd_btn.setText(f"Downloading… {pct}%"))
+        self._update_dl.done.connect(self._update_ready)
+        self._update_dl.start()
+
+    def _update_ready(self, path):
+        if not path:
+            self._upd_btn.setEnabled(True); self._upd_btn.setText("Retry")
+            self._upd_label.setText("Download failed — check your connection, or use “What's new”.")
+            return
+        try:
+            if IS_WIN: os.startfile(path)
+            self.quit()                           # let the installer replace us
+        except Exception as e:
+            log(f"launch installer: {e}")
+            self._upd_btn.setEnabled(True); self._upd_btn.setText("Open page")
+            self._open_url((self._update_info or {}).get("page"))
+
+    def _open_url(self, url):
+        if not url: return
+        try:
+            if IS_WIN: os.startfile(url)
+            else:
+                import webbrowser; webbrowser.open(url)
+        except Exception as e:
+            log(f"open url: {e}")
 
     def open_settings(self):
         SettingsDialog(self).exec()

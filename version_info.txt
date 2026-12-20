@@ -3,8 +3,8 @@
 # legitimate app it is, which cuts down false positives from ML virus scanners.
 VSVersionInfo(
   ffi=FixedFileInfo(
-    filevers=(2, 2, 0, 0),
-    prodvers=(2, 2, 0, 0),
+    filevers=(2, 3, 0, 0),
+    prodvers=(2, 3, 0, 0),
     mask=0x3f,
     flags=0x0,
     OS=0x40004,
@@ -19,12 +19,12 @@ VSVersionInfo(
         '040904B0',
         [StringStruct('CompanyName', 'deej Studio'),
          StringStruct('FileDescription', 'deej Studio - hardware volume mixer for Arduino'),
-         StringStruct('FileVersion', '2.2.0.0'),
+         StringStruct('FileVersion', '2.3.0.0'),
          StringStruct('InternalName', 'deej Studio'),
          StringStruct('LegalCopyright', 'Open source - MIT-style, see repository'),
          StringStruct('OriginalFilename', 'deej Studio.exe'),
          StringStruct('ProductName', 'deej Studio'),
-         StringStruct('ProductVersion', '2.2.0.0')])
+         StringStruct('ProductVersion', '2.3.0.0')])
       ]),
     VarFileInfo([VarStruct('Translation', [1033, 1200])])
   ]

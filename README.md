@@ -173,7 +173,12 @@ itself with its pin (for example *D3*). Click its card to choose what it does:
 | Play / pause, Next track, Previous track | Media keys, which work with Spotify, YouTube and so on |
 | Keyboard shortcut | Click the box and press any shortcut, such as `Ctrl+Shift+M` for Teams mute |
 | Open an app or website | Pick an `.exe` or type a web address |
+| Switch output (speaker / headphone) | Tick the outputs to cycle; each press switches Windows to the next one |
 | Forget this button | Removes it from the list |
+
+The **Switch output** action is handy if you swap between speakers and a headset: tick both, and each press
+jumps to the next (Speakers → Headphones → Speakers). A popup shows which one is now active.
+*Note: Windows can't play out of two devices at once, so this switches between them, it doesn't merge them.*
 
 > ⚠ Don't wire buttons to **D0 or D1**. Those are the USB pins the PC uses to talk to the Nano.
 
@@ -275,6 +280,7 @@ To give a headset and speakers **their own knobs**, edit a knob → **Devices** 
 | **Volume popup** | Off / Windows / Floating. See [section 6](#6-volume-popup) |
 | **Appearance** | System / Light / Dark |
 | **Open at login** | Starts quietly in the tray when Windows starts |
+| **Updates** | Checks GitHub for a newer version. If there is one, a banner appears at the top with **Update now**, which downloads and runs the new installer (keeps your settings). Or click **Check now** here anytime |
 
 Settings are saved automatically to `%USERPROFILE%\.deej_studio\config.json`.
 
