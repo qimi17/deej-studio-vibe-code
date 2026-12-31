@@ -51,6 +51,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           # also a portable zip (no install needed: unzip and run deej Studio.exe)
           Compress-Archive -Path "dist\deej Studio\*" -DestinationPath "installer\Output\deej Studio portable.zip"
+          # the Arduino sketch as its own download
+          Copy-Item "deej_studio_mixer\deej_studio_mixer.ino" "installer\Output\"
           Get-ChildItem installer\Output
 
       - name: Keep the files from this run

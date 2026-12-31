@@ -1,0 +1,41 @@
+# Compiles the Arduino sketch for a Nano, so a broken sketch is never shipped.
+#  - Runs whenever the sketch changes.
+#  - Run by hand with a release tag (e.g. v2.4) to also attach the .ino to that release.
+name: Check Arduino sketch
+
+on:
+  push:
+    branches: [main]
+    paths: ["deej_studio_mixer/**", ".github/workflows/sketch.yml"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release to attach the .ino to (e.g. v2.4). Empty = only compile"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+jobs:
+  sketch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+
+      - uses: arduino/setup-arduino-cli@v2
+
+      - name: Compile for Arduino Nano
+        run: |
+          arduino-cli core update-index
+          arduino-cli core install arduino:avr
+          arduino-cli compile --warnings all --fqbn arduino:avr:nano deej_studio_mixer
+
+      - name: Attach the sketch to the release
+        if: inputs.tag != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: gh release upload "$TAG" deej_studio_mixer/deej_studio_mixer.ino --clobber
