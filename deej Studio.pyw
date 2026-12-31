@@ -12,7 +12,7 @@ import sys, os, json, time, threading, traceback, ctypes
 from pathlib import Path
 
 APP_NAME    = "deej Studio"
-APP_VERSION = "2.3"
+APP_VERSION = "2.4"
 GITHUB_REPO = "qimi17/deej-studio-vibe-code"
 APP_ID      = "deej.studio.mixer"
 FROZEN      = getattr(sys, "frozen", False)          # True when running as "deej Studio.exe"
@@ -36,7 +36,6 @@ JUMP_RAW = 40.0     # a change this big (out of 1023) is applied immediately
 HOLD_MS  = 600      # press a mixer button this long for its "hold" action
 # Left-to-right order of the knobs on the real mixer (by pin): A3, A0, A7, A1, A2
 DEFAULT_ORDER = [3, 0, 4, 1, 2]
-MIN_SKETCH = 6      # mixer sketch version this app needs for the GIF
 EDGE     = 0.03     # the last 3% at each end snaps to exactly 0% / 100%
 
 
@@ -298,8 +297,7 @@ DEFAULT_CHANNELS = [
 def load_config():
     cfg = {"port": "auto", "baud": "auto", "cfg_version": 5,
            "out_device": "", "in_device": "", "device_names": {},
-           "gif_enabled": False, "gif_path": "", "gif_name": "", "gif_style": "smooth",
-           "gif_fit": "fit", "gif_invert": False, "gif_budget": 11000, "invert": False, "smoothing": "medium",
+           "invert": False, "smoothing": "medium",
            "theme": "system", "order": list(DEFAULT_ORDER), "popup": "windows", "buttons": {},
            "calibration": [[0, 1023] for _ in range(N)],
            "channels": [dict(c, targets=list(c["targets"])) for c in DEFAULT_CHANNELS],
@@ -309,7 +307,7 @@ def load_config():
             old = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
             if "channels" in old:
                 cfg.update({k: v for k, v in old.items() if k in cfg})
-                if old.get("cfg_version", 1) < 3:            # upgrading to the GIF-capable sketch
+                if old.get("cfg_version", 1) < 3:            # older configs: auto-detect the speed
                     cfg["baud"] = "auto"
                     if old.get("order", list(range(N))) == list(range(N)):
                         cfg["order"] = list(DEFAULT_ORDER)
@@ -754,63 +752,29 @@ def find_mixer_port():
     return None
 
 
-FRAME_HEADER = b"\xA5\x5A"
-
-
-class GifPlayer:
-    """Holds a converted GIF and picks the right frame for 'now', so it plays at the real
-    speed even if the serial link can't send every frame."""
-    def __init__(self, frames, durations):
-        # each frame goes out as: A5 5A + 1024 bytes + checksum (sum of the bytes, low 8 bits)
-        self.frames = [FRAME_HEADER + f + bytes([sum(f) & 0xFF]) for f in frames]
-        self.durations = durations
-        self.total = max(1, sum(durations)); self.t0 = time.monotonic()
-
-    def current(self):
-        if len(self.frames) == 1: return 0, self.frames[0]
-        t = ((time.monotonic() - self.t0) * 1000) % self.total
-        acc = 0
-        for i, d in enumerate(self.durations):
-            acc += d
-            if t < acc: return i, self.frames[i]
-        return 0, self.frames[0]
-
-
 BAUDS = [250000, 115200, 9600]  # tried in this order when Speed is Automatic
 
 
 class SerialReader(QThread):
     """Reads the mixer and keeps only the latest (filtered) raw reading per knob.
-    The window picks it up ~60 times a second, so nothing ever queues up.
-    Also sends settings to the mixer and streams sleep-GIF frames when it asks."""
+    The window picks it up ~60 times a second, so nothing ever queues up."""
     status = pyqtSignal(str, str)   # state, detail
     button = pyqtSignal(int, bool)  # pin, pressed
-    ready = pyqtSignal(int)         # mixer is talking at this baud -> send it our settings
-    firmware = pyqtSignal(str)      # the mixer answered "V3" -> which sketch it runs
-    stored = pyqtSignal(int)        # "Q12": the mixer has a 12-frame GIF in its own memory
 
     def __init__(self):
         super().__init__()
         self._port, self._baud = "auto", "auto"
         self._alpha, self._dead = FILTERS["medium"]
         self._stop = False; self._restart = False
-        self._out = []; self._olock = threading.Lock()
-        self.gif = None            # GifPlayer while the sleep animation is on
         self.raw = [None] * N      # filtered raw value 0..1023 per knob
         self.seq = 0               # bumps every time something changes
         self.baud_in_use = None
-        self.sent_times = []       # when GIF frames went out (for the fps readout)
-        self.bad_frames = 0        # frames the mixer reported as damaged
-        self.last_request = 0.0    # when the mixer last asked for a frame
 
     def configure(self, port, baud, smoothing):
         self._port = port or "auto"
         self._baud = "auto" if baud in (None, "auto") else int(baud)
         self._alpha, self._dead = FILTERS.get(smoothing, FILTERS["medium"])
         self._restart = True
-
-    def send(self, text):
-        with self._olock: self._out.append(text.encode("ascii", "ignore") + b"\n")
 
     def stop(self):
         self._stop = True; self.wait(2500)
@@ -848,27 +812,9 @@ class SerialReader(QThread):
         try:
             ser.reset_input_buffer()
             self.status.emit("connecting", port)
-            with self._olock: self._out = []
             y = [None] * N
             buf = b""; talked = False; opened = time.monotonic()
-            want_frame = False; retry = False; last_frame = (-1, 0.0)
             while not self._stop and not self._restart:
-                # 1) send anything queued (settings for the mixer)
-                if talked:
-                    with self._olock: out, self._out = self._out, []
-                    for o in out: ser.write(o)
-                # 2) the mixer asked for the next GIF frame
-                if want_frame:
-                    g = self.gif
-                    if g is None:
-                        want_frame = False
-                    else:
-                        idx, data = g.current(); now = time.monotonic()
-                        if idx != last_frame[0] or now - last_frame[1] > 0.8 or retry:
-                            ser.write(data); ser.flush()
-                            last_frame = (idx, now); want_frame = False; retry = False
-                            self.sent_times = [t for t in self.sent_times if now - t < 2.0] + [now]
-                # 3) read
                 chunk = ser.read(ser.in_waiting or 1)
                 if not chunk:
                     if not talked and time.monotonic() - opened > quiet_limit: return False
@@ -881,16 +827,7 @@ class SerialReader(QThread):
                 knob_line = None
                 for l in lines:
                     t = l.decode("ascii", errors="ignore").strip()
-                    if t == "N":
-                        want_frame = True                # mixer is asleep and wants a frame
-                        self.last_request = time.monotonic()
-                    elif t == "E":
-                        self.bad_frames += 1; retry = True   # damaged frame: resend straight away
-                    elif len(t) >= 2 and t[0] == "V" and t[1:].isdigit():
-                        self.firmware.emit(t[1:])
-                    elif len(t) >= 2 and t[0] == "Q" and t[1:].isdigit():
-                        self.stored.emit(int(t[1:]))
-                    elif t.startswith("B") and ":" in t:  # buttons: every event counts
+                    if t.startswith("B") and ":" in t:    # buttons: every event counts
                         try:
                             pin, st = t[1:].split(":", 1)
                             self.button.emit(int(pin), st.strip() == "1")
@@ -905,7 +842,7 @@ class SerialReader(QThread):
                 except ValueError: continue
                 if not talked:
                     talked = True; self.baud_in_use = baud
-                    self.status.emit("connected", port); self.ready.emit(baud)
+                    self.status.emit("connected", port)
                 changed = False
                 for i, n in enumerate(nums):
                     n = float(max(0, min(1023, n)))
@@ -1655,460 +1592,6 @@ class ButtonEditor(Sheet):
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-#  Sleep GIF for the mixer's OLED (128 x 64, black and white)
-# ─────────────────────────────────────────────────────────────────────────────
-try:
-    from PIL import Image, ImageSequence, ImageOps
-    PIL_OK = True
-except Exception:
-    PIL_OK = False
-
-OLED_W, OLED_H = 128, 64
-MAX_GIF_FRAMES = 200
-
-
-def pack_ssd1306(bw):
-    """Turn a 128x64 black/white image into the SSD1306 screen's byte layout."""
-    data = bw.convert("L").tobytes()
-    out = bytearray(OLED_W * OLED_H // 8)
-    for y in range(OLED_H):
-        row, page, bit = y * OLED_W, (y >> 3) * OLED_W, 1 << (y & 7)
-        for x in range(OLED_W):
-            if data[row + x]: out[page + x] |= bit
-    return bytes(out)
-
-
-def convert_gif(path, style="smooth", invert=False, fit="fit"):
-    """Returns (frames for the mixer, durations in ms, grayscale previews)."""
-    im = Image.open(path)
-    packed, durs, previews = [], [], []
-    for i, fr in enumerate(ImageSequence.Iterator(im)):
-        if i >= MAX_GIF_FRAMES: break
-        d = int(fr.info.get("duration", 100) or 100)
-        rgba = fr.convert("RGBA")
-        bg = Image.new("RGBA", rgba.size, (0, 0, 0, 255)); bg.alpha_composite(rgba)
-        g = bg.convert("L")
-        if fit == "fill": g = ImageOps.fit(g, (OLED_W, OLED_H), Image.LANCZOS)
-        else: g = ImageOps.contain(g, (OLED_W, OLED_H), Image.LANCZOS)
-        if invert: g = ImageOps.invert(g)
-        canvas = Image.new("L", (OLED_W, OLED_H), 0)
-        canvas.paste(g, ((OLED_W - g.width) // 2, (OLED_H - g.height) // 2))
-        bw = canvas.convert("1") if style == "smooth" else canvas.point(lambda v: 255 if v >= 128 else 0, mode="1")
-        packed.append(pack_ssd1306(bw)); durs.append(max(20, d)); previews.append(bw.convert("L").tobytes())
-    if not packed: raise ValueError("That file has no pictures in it.")
-    return packed, durs, previews
-
-
-# ── Storing the GIF on the Nano itself (flash memory) ────────────────────────
-#  Nano: 2 KB RAM (the screen already uses 1 KB of it), ~30 KB flash for program + data.
-#  A raw 128x64 frame is 1024 bytes, so frames are compressed:
-#    * RLE:  0x80|(n-1), value  = repeat value n times   |  (n-1), n bytes  = n literal bytes
-#    * delta: a frame may store only what changed since the previous frame (XOR), then RLE
-#  The Nano unpacks each frame straight into the screen buffer, so it needs no extra RAM.
-NANO_FLASH_MAX = 30720          # usable flash with the standard Nano bootloader
-DEFAULT_GIF_BUDGET = 11000      # free flash after the sketch (Arduino IDE tells you the exact number)
-TABLE_BYTES_PER_FRAME = 4       # 2 bytes offset + 1 byte kind + 1 byte duration
-
-
-def rle_encode(data):
-    out = bytearray(); i = 0; n = len(data)
-    while i < n:
-        j = i + 1
-        while j < n and data[j] == data[i] and j - i < 128: j += 1
-        if j - i >= 3:                                   # a run
-            out.append(0x80 | (j - i - 1)); out.append(data[i]); i = j
-            continue
-        j = i                                            # literal bytes until the next run
-        while j < n and j - i < 128:
-            if j + 2 < n and data[j] == data[j + 1] == data[j + 2]: break
-            j += 1
-        j = max(j, i + 1)
-        out.append(j - i - 1); out.extend(data[i:j]); i = j
-    return bytes(out)
-
-
-def rle_decode(enc, prev=None):
-    buf = bytearray(prev) if prev is not None else bytearray(1024)
-    n = p = 0
-    while n < 1024:
-        c = enc[p]; p += 1
-        if c & 0x80:
-            v = enc[p]; p += 1
-            for _ in range((c & 0x7F) + 1):
-                buf[n] = (buf[n] ^ v) if prev is not None else v; n += 1
-        else:
-            for _ in range(c + 1):
-                v = enc[p]; p += 1
-                buf[n] = (buf[n] ^ v) if prev is not None else v; n += 1
-    return bytes(buf)
-
-
-def _encode_frames(frames):
-    enc, prev = [], None
-    for i, f in enumerate(frames):
-        key = rle_encode(f)
-        if prev is not None:
-            delta = rle_encode(bytes(a ^ b for a, b in zip(f, prev)))
-            if len(delta) < len(key):
-                enc.append((1, delta)); prev = f; continue
-        enc.append((0, key)); prev = f
-    return enc
-
-
-def plan_device_gif(packed, durs, budget):
-    """Fit the GIF into `budget` bytes of flash. Keeps every Nth frame if needed
-    (longer frame times, so it still plays at the same speed)."""
-    step = 1
-    while True:
-        frames = packed[::step]
-        times = [sum(durs[k:k + step]) for k in range(0, len(packed), step)]
-        enc = _encode_frames(frames)
-        data = sum(len(e) for _, e in enc)
-        total = data + TABLE_BYTES_PER_FRAME * len(enc)
-        if total <= budget or len(frames) <= 1:
-            return {"step": step, "frames": frames, "times": times, "enc": enc,
-                    "data_bytes": data, "total": total, "fits": total <= budget,
-                    "original": len(packed), "budget": budget}
-        step += 1
-
-
-def make_gif_header(plan, name="", size_note=""):
-    """C header for the sketch: sleep_gif.h (all data lives in flash via PROGMEM)."""
-    n = len(plan["enc"]) if plan else 0
-    lines = ["// sleep_gif.h — made by deej Studio. Put it next to deej_studio_mixer.ino and upload.",
-             f"// GIF: {name or '(none)'}   {size_note}", "#pragma once", "#include <avr/pgmspace.h>", "",
-             f"#define SLEEP_GIF_FRAMES {n}", ""]
-    if not n:
-        lines += ["const uint8_t  SLEEP_GIF_DATA[1]   PROGMEM = {0};",
-                  "const uint16_t SLEEP_GIF_OFFSET[1] PROGMEM = {0};",
-                  "const uint8_t  SLEEP_GIF_KIND[1]   PROGMEM = {0};",
-                  "const uint8_t  SLEEP_GIF_TIME[1]   PROGMEM = {10};", ""]
-        return "\n".join(lines)
-    data = bytearray(); offsets = []
-    for _, e in plan["enc"]:
-        offsets.append(len(data)); data.extend(e)
-    def rows(vals, per=20):
-        return ",\n".join("  " + ", ".join(vals[i:i + per]) for i in range(0, len(vals), per))
-    lines.append(f"// {len(data)} bytes of frame data")
-    lines.append(f"const uint8_t SLEEP_GIF_DATA[{len(data)}] PROGMEM = {{")
-    lines.append(rows([f"0x{b:02X}" for b in data], 16)); lines.append("};")
-    lines.append(f"const uint16_t SLEEP_GIF_OFFSET[{n}] PROGMEM = {{")
-    lines.append(rows([str(o) for o in offsets])); lines.append("};")
-    lines.append(f"// 0 = full frame, 1 = only the changes from the previous frame")
-    lines.append(f"const uint8_t SLEEP_GIF_KIND[{n}] PROGMEM = {{")
-    lines.append(rows([str(k) for k, _ in plan["enc"]])); lines.append("};")
-    lines.append(f"// how long each frame stays on screen, in 10 ms steps")
-    lines.append(f"const uint8_t SLEEP_GIF_TIME[{n}] PROGMEM = {{")
-    lines.append(rows([str(max(2, min(255, round(t / 10)))) for t in plan["times"]]))
-    lines.append("};"); lines.append("")
-    return "\n".join(lines)
-
-
-class MemBar(QWidget):
-    """How much of the Nano's free flash the GIF takes."""
-    def __init__(self):
-        super().__init__(); self.setFixedHeight(10); self.used, self.total = 0, 1
-
-    def set(self, used, total): self.used, self.total = used, max(1, total); self.update()
-
-    def paintEvent(self, _):
-        p = QPainter(self); p.setRenderHint(QPainter.RenderHint.Antialiasing); p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QColor(C["fill"])); p.drawRoundedRect(QRectF(0, 0, self.width(), self.height()), 5, 5)
-        f = self.used / self.total
-        if f > 0:
-            p.setBrush(QColor(C["red"] if f > 1 else C["orange"] if f > 0.9 else C["blue"]))
-            p.drawRoundedRect(QRectF(0, 0, max(10, self.width() * min(1, f)), self.height()), 5, 5)
-        p.end()
-
-
-class OledPreview(QWidget):
-    """Shows the GIF the way the mixer's screen will."""
-    SCALE = 3
-
-    def __init__(self):
-        super().__init__()
-        self.setFixedSize(OLED_W * self.SCALE + 24, OLED_H * self.SCALE + 24)
-        self.images, self.durs, self.i = [], [], 0
-        self.t = QTimer(self); self.t.setSingleShot(True); self.t.timeout.connect(self._next)
-        self.message = "No animation chosen"
-
-    def set_frames(self, previews, durs, message=""):
-        from PyQt6.QtGui import QImage
-        self.images = [QImage(b, OLED_W, OLED_H, OLED_W, QImage.Format.Format_Grayscale8).copy() for b in previews]
-        self.durs, self.i, self.message = durs, 0, message
-        self.t.stop()
-        if len(self.images) > 1: self.t.start(self.durs[0])
-        self.update()
-
-    def _next(self):
-        if not self.images: return
-        self.i = (self.i + 1) % len(self.images); self.update()
-        if len(self.images) > 1: self.t.start(self.durs[self.i])
-
-    def paintEvent(self, _):
-        p = QPainter(self); p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        p.setPen(Qt.PenStyle.NoPen); p.setBrush(QColor("#0B0B0C"))
-        p.drawRoundedRect(QRectF(0, 0, self.width(), self.height()), 14, 14)
-        r = QRectF(12, 12, OLED_W * self.SCALE, OLED_H * self.SCALE)
-        if self.images:
-            p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, False)
-            p.drawImage(r, self.images[self.i])
-        else:
-            p.setPen(QColor("#8E8E93")); p.setFont(font(13))
-            p.drawText(r, Qt.AlignmentFlag.AlignCenter, self.message)
-        p.end()
-
-
-class ScreenDialog(Sheet):
-    def __init__(self, win):
-        super().__init__(win, "Mixer screen", 580, 780)
-        self.win = win; cfg = win.cfg; self.plan = None
-        outer = QVBoxLayout(self); outer.setContentsMargins(0, 0, 0, 16); outer.setSpacing(10)
-        sc = QScrollArea(); sc.setWidgetResizable(True); sc.setFrameShape(QFrame.Shape.NoFrame)
-        sc.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        sc.setStyleSheet(f"QScrollArea{{background:{C['bg']};border:none;}}")
-        inner = QWidget(); inner.setObjectName("inner"); inner.setStyleSheet(f"QWidget#inner{{background:{C['bg']};}}")
-        sc.setWidget(inner); outer.addWidget(sc, 1)
-        root = QVBoxLayout(inner); root.setContentsMargins(24, 22, 24, 8); root.setSpacing(8)
-        root.addWidget(label("Mixer screen", 22, C["text"], 700))
-        root.addWidget(label("Play a GIF on the mixer's screen while you're not using it.", 13, C["sub"], wrap=True))
-        self.fw_note = label("", 12, C["sub"], wrap=True); root.addWidget(self.fw_note)
-        root.addSpacing(4)
-        self.preview = OledPreview()
-        pr = QHBoxLayout(); pr.addStretch(); pr.addWidget(self.preview); pr.addStretch(); root.addLayout(pr)
-        self.info = label("", 12, C["sub"], wrap=True); self.info.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        root.addWidget(self.info)
-        br = QHBoxLayout(); br.addStretch()
-        self.choose = button("Choose GIF…", "primary"); self.choose.clicked.connect(self._choose)
-        self.remove = button("Remove"); self.remove.clicked.connect(self._remove)
-        self.test = button("Show on mixer now"); self.test.clicked.connect(self._test)
-        br.addWidget(self.remove); br.addWidget(self.test); br.addWidget(self.choose); br.addStretch()
-        root.addLayout(br)
-        root.addSpacing(8)
-
-        self.enabled = Toggle(cfg.get("gif_enabled", False)); self.enabled.toggled.connect(self._changed)
-        self.style_ = Segmented(["Smooth", "Sharp"], 0 if cfg.get("gif_style", "smooth") == "smooth" else 1)
-        self.style_.changed.connect(self._changed)
-        self.fit = Segmented(["Fit", "Fill"], 0 if cfg.get("gif_fit", "fit") == "fit" else 1)
-        self.fit.changed.connect(self._changed)
-        self.invert = Toggle(cfg.get("gif_invert", False)); self.invert.toggled.connect(self._changed)
-        root.addWidget(SettingsDialog._group(self, [
-            ("Play when the mixer is asleep", "Starts 5 s after you stop touching it. Off = screen turns off.", self.enabled),
-            ("Look", "Smooth keeps shading, Sharp is crisper", self.style_),
-            ("Size", "Fit shows it all, Fill crops to the screen", self.fit),
-            ("Invert colors", None, self.invert),
-        ]))
-        root.addSpacing(4)
-        root.addWidget(label("The bars on the screen follow the knob order in the app. "
-                             "Drag the knob cards to change it.", 12, C["sub"], wrap=True))
-        if not PIL_OK:
-            root.addWidget(label("GIF support needs one more part. Run “Install deej Studio.bat” again.",
-                                 12, C["red"], wrap=True))
-            self.choose.setEnabled(False)
-
-        # ── Store the GIF on the mixer itself ──
-        root.addSpacing(10)
-        root.addWidget(section_title("Store on the mixer"))
-        root.addWidget(label("Save the GIF into the Nano's own memory so it plays even when this app is "
-                             "closed. The app squeezes it to fit and shows exactly how much space it takes.",
-                             12, C["sub"], wrap=True))
-        self.budget = QSpinBox(); self.budget.setRange(1000, 30000); self.budget.setSingleStep(500)
-        self.budget.setSuffix(" bytes"); self.budget.setGroupSeparatorShown(True); self.budget.setFixedWidth(150)
-        self.budget.setButtonSymbols(QSpinBox.ButtonSymbols.NoButtons); self.budget.setAlignment(Qt.AlignmentFlag.AlignRight)
-        self.budget.setValue(int(cfg.get("gif_budget", DEFAULT_GIF_BUDGET)))
-        self._calc_t = QTimer(self); self._calc_t.setSingleShot(True); self._calc_t.timeout.connect(self._recalc)
-        self.budget.valueChanged.connect(lambda _: self._calc_t.start(300))
-        root.addWidget(SettingsDialog._group(self, [
-            ("Free space on the Nano", "Arduino IDE shows it after uploading: Maximum − “Sketch uses”. "
-                                       "About 11,000 is typical.", self.budget),
-        ]))
-        calc = Card(14); cv = QVBoxLayout(calc); cv.setContentsMargins(18, 14, 18, 14); cv.setSpacing(8)
-        self.membar = MemBar(); cv.addWidget(self.membar)
-        self.calc = QLabel(); self.calc.setTextFormat(Qt.TextFormat.RichText); self.calc.setWordWrap(True)
-        cv.addWidget(self.calc)
-        root.addWidget(calc)
-        self.sketch_lbl = QLabel(); self.sketch_lbl.setTextFormat(Qt.TextFormat.RichText)
-        self.sketch_lbl.setWordWrap(True)
-        self.sketch_lbl.setStyleSheet(f"color:{C['sub']};font-size:12px;background:transparent;")
-        chg = button("Change…", "link"); chg.clicked.connect(self._pick_sketch)
-        skr = QHBoxLayout(); skr.addWidget(self.sketch_lbl, 1); skr.addWidget(chg, 0, Qt.AlignmentFlag.AlignTop)
-        root.addLayout(skr); self._show_sketch()
-        sr = QHBoxLayout(); sr.addStretch()
-        self.clear_dev = button("Clear mixer GIF"); self.clear_dev.clicked.connect(lambda: self._save_header(clear=True))
-        self.save_dev = button("Save to Arduino sketch…", "primary"); self.save_dev.clicked.connect(lambda: self._save_header())
-        sr.addWidget(self.clear_dev); sr.addWidget(self.save_dev); root.addLayout(sr)
-        root.addStretch()
-
-        dr = QHBoxLayout(); dr.setContentsMargins(24, 0, 24, 0); dr.addStretch()
-        done = button("Done", "primary"); done.clicked.connect(self.accept); dr.addWidget(done)
-        outer.addLayout(dr)
-        self._refresh()
-        nt = QTimer(self); nt.timeout.connect(self._update_note); nt.start(1000)
-
-    def _refresh(self):
-        w = self.win
-        if w.gif_data:
-            packed, durs, previews = w.gif_data
-            self.preview.set_frames(previews, durs)
-            secs = sum(durs) / 1000
-            self.info.setText(f"{Path(w.cfg.get('gif_name', 'GIF')).name} · {len(packed)} frame"
-                              f"{'s' if len(packed) != 1 else ''} · {secs:.1f} s")
-        else:
-            self.preview.set_frames([], [], w.gif_error or "No animation chosen")
-            self.info.setText("")
-        self.remove.setEnabled(bool(w.cfg.get("gif_path")))
-        self._update_note()
-        self._recalc()
-
-    def _recalc(self):
-        w = self.win; budget = self.budget.value()
-        w.cfg["gif_budget"] = budget; w.schedule_save()
-        if not w.gif_data:
-            self.plan = None; self.membar.set(0, budget)
-            self.calc.setText(f"<span style='color:{C['sub']};font-size:13px'>Choose a GIF above to see how it fits.</span>")
-            self.save_dev.setEnabled(False); return
-        packed, durs, _ = w.gif_data
-        self.plan = p = plan_device_gif(packed, durs, budget)
-        n, total = len(p["frames"]), p["total"]
-        self.membar.set(total, budget)
-        fps = 1000 * n / max(1, sum(p["times"]))
-        sub = C["sub"]
-        if p["step"] > 1:
-            nth = {2: "2nd", 3: "3rd"}.get(p["step"], f"{p['step']}th")
-            kept = (f"{n} of {p['original']} &nbsp;<span style='color:{sub}'>(every {nth} frame kept, "
-                    f"so it still plays at the same speed)</span>")
-        else:
-            kept = f"{n} of {p['original']} &nbsp;<span style='color:{sub}'>(all of them)</span>"
-        size_col = C["text"] if p["fits"] else C["red"]
-        rows = [
-            ("Frames", kept),
-            ("Flash", f"<span style='color:{size_col}'><b>{total:,}</b> of {budget:,} bytes "
-                      f"({100 * total / budget:.0f}%)</span><br><span style='color:{sub}'>"
-                      f"≈ {p['data_bytes'] / n:,.0f} bytes per frame (a raw frame is 1,024)</span>"),
-            ("Speed", f"{fps:.1f} frames per second &nbsp;<span style='color:{sub}'>"
-                      f"· {sum(p['times']) / 1000:.1f} s loop</span>"),
-            ("RAM", f"no extra<br><span style='color:{sub}'>frames unpack straight into the "
-                    f"screen's own 1 KB buffer (the Nano has 2 KB)</span>"),
-        ]
-        html = "<table cellspacing='0' cellpadding='3' style='font-size:13px'>" + "".join(
-            f"<tr><td style='color:{sub};padding-right:14px' valign='top'><b>{a}</b></td>"
-            f"<td style='color:{C['text']}'>{b}</td></tr>" for a, b in rows) + "</table>"
-        if not p["fits"]:
-            html += (f"<p style='color:{C['red']};font-size:12px'>Even one frame is too big for this much space. "
-                     f"Try the Sharp look, or a simpler GIF.</p>")
-        self.calc.setText(html)
-        self.save_dev.setEnabled(p["fits"])
-
-    def _pick_sketch(self):
-        start = self.win.cfg.get("sketch_path") or str(APP_DIR / "deej_studio_mixer" / "deej_studio_mixer.ino")
-        f, _ = QFileDialog.getOpenFileName(self, "Pick the deej_studio_mixer.ino you upload from the Arduino IDE",
-                                           start, "Arduino sketch (*.ino)")
-        if f:
-            self.win.cfg["sketch_path"] = f; self.win.schedule_save(); self._show_sketch()
-        return f
-
-    def _show_sketch(self):
-        sp = self.win.cfg.get("sketch_path", "")
-        if sp and Path(sp).exists():
-            self.sketch_lbl.setText(f"Saves sleep_gif.h next to:<br><b>{sp}</b>")
-        else:
-            self.sketch_lbl.setText("You'll be asked which deej_studio_mixer.ino you upload from.")
-
-    def _save_header(self, clear=False):
-        sp = self.win.cfg.get("sketch_path", "")
-        if not (sp and Path(sp).exists()):
-            sp = self._pick_sketch()
-            if not sp: return
-        folder = str(Path(sp).parent)
-        if clear:
-            text = make_gif_header(None)
-        else:
-            p = self.plan
-            text = make_gif_header(p, self.win.cfg.get("gif_name", ""),
-                                   f"{len(p['frames'])} frames, {p['total']} bytes of flash")
-        try:
-            (Path(folder) / "sleep_gif.h").write_text(text, encoding="utf-8")
-        except Exception as e:
-            QMessageBox.warning(self, APP_NAME, f"Couldn't save:\n{e}"); return
-        QMessageBox.information(self, APP_NAME,
-            ("Cleared the mixer GIF." if clear else "Saved sleep_gif.h") + f" in:\n{folder}\n\n"
-            "Next:\n1. Quit deej Studio from the tray icon.\n"
-            f"2. In the Arduino IDE open {Path(sp).name} from that same folder (close and reopen it if it "
-            "was already open — you should see a sleep_gif.h tab).\n3. Upload.\n\n"
-            "If the IDE says the sketch is too big, lower “Free space on the Nano” and save again.")
-
-    def _update_note(self):
-        w = self.win
-        ok = w.connected and w.fw not in (None, "old")
-        self.test.setEnabled(bool(ok and w.serial.gif))
-        if not w.connected:
-            self.fw_note.setText("The mixer isn't connected, so the GIF can't be sent to it right now.")
-            self.fw_note.setStyleSheet(f"color:{C['orange']};font-size:12px;background:transparent;")
-        elif w.fw == "old":
-            self.fw_note.setText("⚠  Your mixer is still running the old sketch, which can't show GIFs. "
-                                 "Upload deej_studio_mixer.ino with the Arduino IDE — you'll see NANARI when it starts.")
-            self.fw_note.setStyleSheet(f"color:{C['red']};font-size:12px;font-weight:600;background:transparent;")
-        elif w.fw is None:
-            self.fw_note.setText("Checking the mixer…")
-            self.fw_note.setStyleSheet(f"color:{C['sub']};font-size:12px;background:transparent;")
-        else:
-            sr = w.serial; now = time.monotonic()
-            fps = len([t for t in sr.sent_times if now - t < 1.0])
-            if fps and now - sr.last_request < 1.5:
-                msg = f"✓  Playing on the mixer · {fps} frames per second"
-            elif w.serial.gif:
-                msg = "✓  Mixer is ready — the GIF starts 5 s after you stop touching it"
-            else:
-                msg = "✓  Mixer is ready for GIFs (switch on “Play when the mixer is asleep”)"
-            if w.stored_frames:
-                msg = (f"✓  The mixer has its own GIF stored ({w.stored_frames} frames) — "
-                       f"it plays even when this app is closed")
-                if not w.cfg.get("gif_enabled"):
-                    msg = (f"The mixer has a stored GIF ({w.stored_frames} frames) but “Play when the mixer "
-                           f"is asleep” is off, so the screen just turns off")
-            elif w.fw not in (None, "old"):
-                msg += ("<br><span style='color:" + C["orange"] + "'>No GIF is stored on the mixer yet — "
-                        "the sleep_gif.h it was uploaded with is empty. Save it below, then upload from "
-                        "that same folder.</span>")
-            if sr.bad_frames:
-                msg += f" · {sr.bad_frames} damaged frame{'s' if sr.bad_frames != 1 else ''} re-sent"
-            self.fw_note.setText(msg)
-            self.fw_note.setStyleSheet(f"color:{C['green']};font-size:12px;font-weight:600;background:transparent;")
-
-    def _choose(self):
-        f, _ = QFileDialog.getOpenFileName(self, "Choose a GIF", "", "Animations and pictures (*.gif *.png *.jpg *.jpeg *.webp *.bmp)")
-        if not f: return
-        try:
-            import shutil
-            dest = DATA_DIR / ("sleep" + Path(f).suffix.lower())
-            for old in DATA_DIR.glob("sleep.*"):
-                try: old.unlink()
-                except Exception: pass
-            shutil.copyfile(f, dest)
-            self.win.cfg.update(gif_path=str(dest), gif_name=Path(f).name, gif_enabled=True)
-            self.enabled.blockSignals(True); self.enabled.setChecked(True); self.enabled.blockSignals(False)
-        except Exception as e:
-            QMessageBox.warning(self, APP_NAME, f"Couldn't use that file:\n{e}"); return
-        self.win.reload_gif(); self.win.schedule_save(); self._refresh()
-
-    def _test(self):
-        self.win.serial.send("S")        # mixer: go to sleep now and start the GIF
-
-    def _remove(self):
-        self.win.cfg.update(gif_path="", gif_name="", gif_enabled=False)
-        self.enabled.blockSignals(True); self.enabled.setChecked(False); self.enabled.blockSignals(False)
-        self.win.reload_gif(); self.win.schedule_save(); self._refresh()
-
-    def _changed(self, *_):
-        cfg = self.win.cfg
-        cfg["gif_enabled"] = self.enabled.isChecked()
-        cfg["gif_style"] = ["smooth", "sharp"][self.style_.index()]
-        cfg["gif_fit"] = ["fit", "fill"][self.fit.index()]
-        cfg["gif_invert"] = self.invert.isChecked()
-        self.win.reload_gif(); self.win.schedule_save(); self._refresh()
-
-
-# ─────────────────────────────────────────────────────────────────────────────
 #  Calibration
 # ─────────────────────────────────────────────────────────────────────────────
 class CalibrateDialog(Sheet):
@@ -2474,9 +1957,6 @@ class MainWindow(QWidget):
         self._hold = {}            # pin -> [timer, hold_fired]
         self.btn_cards = {}
         self._osd_t = 0.0
-        self.gif_data, self.gif_error = None, ""
-        self.fw = None             # None = unknown yet, "3" = current sketch, "old" = needs upload
-        self.stored_frames = 0     # GIF frames saved in the Nano's own flash
         DEVICE_NAMES.update(self.cfg.get("device_names", {}))
         self.apply_devices()
         self._last = [None] * N
@@ -2498,10 +1978,6 @@ class MainWindow(QWidget):
         self.serial = SerialReader()
         self.serial.status.connect(self._on_status)
         self.serial.button.connect(self._on_button)
-        self.serial.ready.connect(self._on_ready)
-        self.serial.firmware.connect(self._on_firmware)
-        self.serial.stored.connect(lambda n: setattr(self, "stored_frames", n))
-        self.reload_gif()
         self.apply_connection()
         self.serial.start()
 
@@ -2530,10 +2006,8 @@ class MainWindow(QWidget):
         title.addLayout(st)
         hdr.addLayout(title); hdr.addStretch()
         cb = button("Calibrate"); cb.clicked.connect(lambda: CalibrateDialog(self).exec())
-        scr = button("Mixer screen"); scr.clicked.connect(lambda: ScreenDialog(self).exec())
         sb = button("Settings"); sb.clicked.connect(self.open_settings)
         hdr.addWidget(cb, 0, Qt.AlignmentFlag.AlignTop); hdr.addSpacing(4)
-        hdr.addWidget(scr, 0, Qt.AlignmentFlag.AlignTop); hdr.addSpacing(4)
         hdr.addWidget(sb, 0, Qt.AlignmentFlag.AlignTop)
         root.addLayout(hdr)
 
@@ -2599,7 +2073,7 @@ class MainWindow(QWidget):
         if src == dst or src not in order or dst not in order: return
         pd = order.index(dst)
         order.remove(src); order.insert(pd, src)
-        self._place_cards(); self.schedule_save(); self.send_order()
+        self._place_cards(); self.schedule_save()
 
     # --- connection
     def apply_connection(self):
@@ -2609,7 +2083,6 @@ class MainWindow(QWidget):
 
     def _on_status(self, state, detail):
         self._status = (state, detail)
-        if state != "connected": self.fw = None
         self.connected = state == "connected"
         text, color = {
             "connected": (f"Connected · {detail}", C["green"]),
@@ -2619,8 +2092,6 @@ class MainWindow(QWidget):
             "busy":      (f"{detail} is being used by another app — close deej.exe or the Arduino IDE", C["red"]),
             "error":     (f"Problem: {detail}", C["red"]),
         }.get(state, (detail, C["sub"]))
-        if state == "connected" and self.fw == "old":
-            text += "  ·  old sketch on the mixer — upload deej_studio_mixer.ino"; color = C["orange"]
         self.status.setText(text)
         self.dot.setStyleSheet(f"background:{color};border-radius:4px;")
         for c in self.cards: c.ring.set_live(self.connected)
@@ -2683,52 +2154,12 @@ class MainWindow(QWidget):
         if v is not None:
             self.audio.set(i, self.cfg["channels"][i]["targets"], v, self._assigned)
 
-    # --- mixer screen (order + sleep GIF)
-    def send_order(self):
-        self.serial.send("O" + ",".join(str(i) for i in self.cfg["order"]))
-
-    def _on_ready(self, baud):
-        self.fw = None; self.stored_frames = 0
-        self.serial.send("V")                       # which sketch are you running?
-        self.send_order()
-        self.send_gif_flags()
-        QTimer.singleShot(2500, self._firmware_timeout)
-
-    def send_gif_flags(self):
-        """L = the GIF stored in the Nano (follows the 'Play when asleep' switch only),
-        G = streaming from this app (needs a GIF loaded here too)."""
-        self.serial.send("L1" if self.cfg.get("gif_enabled") else "L0")
-        self.serial.send("G1" if self.serial.gif else "G0")
-
-    def _on_firmware(self, version):
-        self.fw = version if int(version) >= MIN_SKETCH else "old"
-        self._on_status(*self._status)
-
-    def _firmware_timeout(self):
-        if self.fw is None and self.connected:
-            self.fw = "old"; self._on_status(*self._status)
-
     def apply_devices(self):
         """Tell the audio thread which devices Master and Microphone mean, and remember names."""
         self.audio.prefs["master"] = self.cfg.get("out_device", "")
         self.audio.prefs["mic"] = self.cfg.get("in_device", "")
         list_devices(E_RENDER); list_devices(E_CAPTURE)
         self.cfg.setdefault("device_names", {}).update(DEVICE_NAMES)
-
-    def reload_gif(self):
-        self.gif_data, self.gif_error = None, ""
-        path = self.cfg.get("gif_path", "")
-        if path and PIL_OK and Path(path).exists():
-            try:
-                self.gif_data = convert_gif(path, self.cfg.get("gif_style", "smooth"),
-                                            self.cfg.get("gif_invert", False), self.cfg.get("gif_fit", "fit"))
-            except Exception as e:
-                self.gif_error = f"Couldn't read that file: {e}"; log(self.gif_error)
-        elif path and not PIL_OK:
-            self.gif_error = "GIF support isn't installed"
-        on = bool(self.cfg.get("gif_enabled") and self.gif_data)
-        self.serial.gif = GifPlayer(self.gif_data[0], self.gif_data[1]) if on else None
-        if self.connected: self.send_gif_flags()
 
     # --- mixer buttons
     def _rebuild_buttons(self):

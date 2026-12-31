@@ -43,7 +43,6 @@ Source: "README.md"; DestDir: "{app}"; Flags: ignoreversion
 ; the Arduino sketch, so it's easy to find and upload
 Source: "deej_studio_mixer\deej_studio_mixer.ino"; DestDir: "{app}\deej_studio_mixer"; Flags: ignoreversion
 ; empty GIF file for the sketch — never overwrites a GIF you already saved
-Source: "installer\sleep_gif_empty.h"; DestDir: "{app}\deej_studio_mixer"; DestName: "sleep_gif.h"; Flags: onlyifdoesntexist
 
 [Icons]
 Name: "{autoprograms}\{#AppName}"; Filename: "{app}\{#AppExe}"

@@ -2,7 +2,7 @@
 
 <h1 align="center"><img src="docs/icon.png" width="44" align="top"> deej Studio</h1>
 
-A clean, Apple-style Windows app for a DIY **Arduino Nano volume mixer**: 5 knobs, an OLED screen and buttons.
+A clean, Apple-style Windows app for a DIY **Arduino Nano volume mixer**: 5 knobs and buttons.
 Turn a knob to change the volume of anything: your whole PC, one app, your mic, a specific headset, or even
 your screen brightness. No config files, no console window: install it and it just works.
 
@@ -43,7 +43,7 @@ Bitdefender and more). **None of them flagged it as malicious.**
 
 > **0 / 57 — No security vendors flagged this file as malicious.**
 > 🔗 **Check it yourself:** [full VirusTotal report](https://www.virustotal.com/gui/file/077bd5469156c495b0506f067a9a2e18068d19c90a7d4548331bfb6d85ec6a67?nocache=1)
-> &nbsp;·&nbsp; File: `deej Studio Setup.exe` (v2.2)
+> &nbsp;·&nbsp; File: `deej Studio Setup.exe`
 > &nbsp;·&nbsp; SHA-256: `077bd5469156c495b0506f067a9a2e18068d19c90a7d4548331bfb6d85ec6a67`
 
 **What is VirusTotal?** It's a free Google-owned service that scans any file with dozens of antivirus programs
@@ -70,14 +70,13 @@ and shows the combined result. A green *0 / 57* means every engine considers the
 4. [Calibration](#4-calibration)
 5. [Mixer buttons](#5-mixer-buttons)
 6. [Volume popup](#6-volume-popup)
-7. [The mixer's screen (OLED) and GIFs](#7-the-mixers-screen-oled-and-gifs)
-8. [Audio devices (headset / speakers / mic)](#8-audio-devices-headset--speakers--mic)
-9. [Settings](#9-settings)
-10. [Light and dark mode](#10-light-and-dark-mode)
-11. [Hardware and wiring](#11-hardware-and-wiring)
-12. [Uploading the Arduino sketch](#12-uploading-the-arduino-sketch)
-13. [Building from source](#13-building-from-source)
-14. [Troubleshooting](#14-troubleshooting)
+7. [Audio devices (headset / speakers / mic)](#7-audio-devices-headset--speakers--mic)
+8. [Settings](#8-settings)
+9. [Light and dark mode](#9-light-and-dark-mode)
+10. [Hardware and wiring](#10-hardware-and-wiring)
+11. [Uploading the Arduino sketch](#11-uploading-the-arduino-sketch)
+12. [Building from source](#12-building-from-source)
+13. [Troubleshooting](#13-troubleshooting)
 
 ---
 
@@ -95,7 +94,7 @@ and shows the combined result. A green *0 / 57* means every engine considers the
   - **MUTED** appears in red when a button has muted that knob.
 - **Buttons**: every button on your mixer, with what a *press* and a *hold* do. A card **lights up blue** while
   you press the real button.
-- **Calibrate**, **Mixer screen** and **Settings** are at the top right.
+- **Calibrate** and **Settings** are at the top right.
 - **Closing the window keeps it running in the system tray.** Click the tray icon to open it again;
   right-click it → *Quit* to close it fully.
 
@@ -132,8 +131,8 @@ Click any knob card (or **Edit**) to choose what it controls. A knob can control
 
 ## 3. Arranging the knobs
 
-**Drag a knob card left or right** so the order on screen matches the real knobs on your mixer.
-The order is saved, and **the bars on the mixer's OLED follow the same order**.
+**Drag a knob card left or right** so the order on screen matches the real knobs on your mixer. The order is
+saved. Each card keeps its pin label (A0, A7 and so on), so you can always tell which knob is which.
 
 ---
 
@@ -200,60 +199,7 @@ Choose in **Settings → Volume popup**:
 
 ---
 
-## 7. The mixer's screen (OLED) and GIFs
-
-| Start-up | Knob bars | Button pressed |
-|---|---|---|
-| ![](docs/oled-intro.png) | ![](docs/oled-bars.png) | ![](docs/oled-button.png) |
-
-The 128×64 OLED on the mixer shows:
-
-- **Start-up:** a twinkling **NANARI** intro.
-- **Bars:** one bar per knob with its percentage, in the same order as the app.
-- **Button feedback:** a little *BTN D3* label when you press a button.
-- **Sleep:** after **5 seconds** without touching anything, it plays a **GIF**, or turns off if you don't use one.
-  Turning a knob (a real turn, not jitter) or pressing a button wakes it straight away.
-
-![Mixer screen](docs/mixer-screen.png)
-
-Click **Mixer screen** in the app:
-
-- **Choose GIF…**: any GIF, or a still picture (PNG/JPG). The preview shows **exactly how it will look** on
-  the black-and-white screen.
-- **Play when the mixer is asleep**: switch the GIF on or off.
-- **Look**: *Smooth* keeps shading (dithered); *Sharp* is pure black and white.
-- **Size**: *Fit* shows the whole picture; *Fill* crops it to fill the screen.
-- **Invert colors**.
-- **Show on mixer now**: plays it immediately, so you don't have to wait 5 seconds.
-- The status line tells you whether the mixer's sketch is up to date and how many frames per second are playing.
-
-### Store the GIF on the mixer itself
-
-The GIF can be **saved into the Nano's own memory**, so it plays **even when the PC app is closed**.
-
-| | The Nano has | The GIF uses |
-|---|---|---|
-| RAM | 2 KB (the screen already uses 1 KB) | **Nothing extra.** Frames unpack straight into the screen buffer |
-| Flash | ~30 KB (the sketch uses ~19 KB) | The free space, usually **~11 KB** |
-| One raw frame | 128 × 64 = 1,024 bytes | Typically **100–400 bytes** after compression |
-
-The app **compresses** each frame: repeated bytes are stored once, and most frames store only what changed
-since the previous one. If it still doesn't fit, it keeps every 2nd or 3rd frame and makes each one last
-longer, so **the animation plays at the same speed**. The **Store on the mixer** box shows the frames, flash used,
-speed and RAM before you save.
-
-1. Choose your GIF → **Save to Arduino sketch…**. The first time, pick the `deej_studio_mixer.ino` you upload from.
-   This writes `sleep_gif.h` next to it.
-2. Quit deej Studio, then upload the sketch in the Arduino IDE.
-3. The IDE prints *"Sketch uses X bytes … Maximum is Y"*. Set **Free space on the Nano** to Y − X for the
-   most frames. If it says *too big*, lower that number and save again.
-
-**Clear mixer GIF** removes it. Order of priority when the mixer sleeps:
-**stored GIF → GIF streamed from the app → screen off.**
-
----
-
-## 8. Audio devices (headset / speakers / mic)
+## 7. Audio devices (headset / speakers / mic)
 
 In **Settings → Audio devices**:
 
@@ -265,7 +211,7 @@ To give a headset and speakers **their own knobs**, edit a knob → **Devices** 
 
 ---
 
-## 9. Settings
+## 8. Settings
 
 ![Settings](docs/settings.png)
 
@@ -273,7 +219,7 @@ To give a headset and speakers **their own knobs**, edit a knob → **Devices** 
 |---|---|
 | **Port** | *Automatic* finds the Nano (CH340, FTDI, original Arduino). Or pick a COM port |
 | **Speed** | *Automatic* tries 250000, 115200 and 9600 baud, so it also works with the original deej sketch |
-| **Audio devices** | See [section 8](#8-audio-devices-headset--speakers--mic) |
+| **Audio devices** | See [section 7](#7-audio-devices-headset--speakers--mic) |
 | **Calibrate** | See [section 4](#4-calibration) |
 | **Reverse direction** | If turning right makes it quieter |
 | **Smoothing** | Low / Medium / High. Stops jitter while a knob is still; turning always reacts instantly |
@@ -286,7 +232,7 @@ Settings are saved automatically to `%USERPROFILE%\.deej_studio\config.json`.
 
 ---
 
-## 10. Light and dark mode
+## 9. Light and dark mode
 
 ![Dark mode](docs/screenshot-dark.png)
 
@@ -295,13 +241,12 @@ every window switch together.
 
 ---
 
-## 11. Hardware and wiring
+## 10. Hardware and wiring
 
 | Part | Connection |
 |---|---|
 | Arduino Nano (ATmega328P) | USB to the PC |
 | 5 × potentiometer (10 kΩ linear) | Middle pin → **A0, A1, A2, A3, A7**; outer pins → 5V and GND |
-| SSD1306 128×64 OLED, I2C, address 0x3C | SDA → **A4**, SCL → **A5**, VCC → 5V, GND → GND |
 | Buttons (optional, up to 11) | Between any of **D2–D12** and **GND**. No resistor needed (internal pull-up) |
 
 Messages between the Nano and the app (250000 baud):
@@ -310,48 +255,40 @@ Messages between the Nano and the app (250000 baud):
 |---|---|---|
 | Nano | `512\|1023\|0\|300\|800` | Knob readings (0–1023) |
 | Nano | `B3:1` / `B3:0` | Button on D3 pressed / released |
-| Nano | `N` | Asleep, send the next GIF frame |
-| App | `O3,0,4,1,2` | Order of the bars on the OLED (saved in the Nano) |
-| App | `L1` / `G1` | Stored GIF on / GIF streaming on |
 
 ---
 
-## 12. Uploading the Arduino sketch
+## 11. Uploading the Arduino sketch
 
-1. Install the [Arduino IDE](https://www.arduino.cc/en/software). In *Library Manager*, install
-   **Adafruit SSD1306** and **Adafruit GFX Library**.
+1. Install the [Arduino IDE](https://www.arduino.cc/en/software). No extra libraries are needed.
 2. **Quit deej Studio** (tray → Quit) so the COM port is free.
 3. Open `deej_studio_mixer/deej_studio_mixer.ino`, choose *Board: Arduino Nano* and your port, and click **Upload**.
-4. Unplug and replug the mixer. You should see the **NANARI** intro.
 
-To change the default bar order in the sketch itself, edit `barOrder` near the top
-(0 = A0, 1 = A1, 2 = A2, 3 = A3, 4 = A7). While the app runs, it sends its own order.
-
-The original [deej](https://github.com/omriharel/deej) sketch also works for the knobs; buttons and the GIF need this one.
+The sketch sends knobs as `512|1023|0|300|800` and buttons as `B3:1` / `B3:0` at 250000 baud. The app
+auto-detects the speed. The original [deej](https://github.com/omriharel/deej) sketch (`v|v|v|v|v` at 9600 baud)
+also works for the knobs; buttons need this one.
 
 ---
 
-## 13. Building from source
+## 12. Building from source
 
 | Want to… | Do this |
 |---|---|
 | Run it from source | Install Python 3.10+, then double-click **`Install deej Studio.bat`** (packages + desktop shortcut) |
 | See errors | **`Troubleshoot.bat`** runs it with a console window |
 | Build the installer on your PC | **`Build installer.bat`**, which creates `installer\Output\deej Studio Setup.exe` |
-| Build it on GitHub | Create a release with a new tag (e.g. `v2.1`). GitHub Actions builds the installer and attaches it |
+| Build it on GitHub | Create a release with a new tag (e.g. `v2.5`). GitHub Actions builds the installer and attaches it |
 
-Built with Python, PyQt6, pycaw, pyserial, Pillow, screen-brightness-control, PyInstaller and Inno Setup.
+Built with Python, PyQt6, pycaw, pyserial, screen-brightness-control, PyInstaller and Inno Setup.
 
 ---
 
-## 14. Troubleshooting
+## 13. Troubleshooting
 
 | Problem | Fix |
 |---|---|
 | *"COM3 is being used by another app"* | Close `deej.exe`, the Arduino IDE Serial Monitor, or anything else using the port |
 | *"Found COM3, but no knob readings"* | The sketch isn't uploaded, or it uses an unusual speed. Upload `deej_studio_mixer.ino` |
-| No NANARI at start-up / GIF doesn't play | The Nano has an old sketch. *Mixer screen* says if it's out of date. Upload again |
-| Stored GIF doesn't play | Check *Play when the mixer is asleep* is on, and that you uploaded from the folder where `sleep_gif.h` was saved |
 | Knob doesn't reach 0% or 100% | Use **Calibrate** |
 | Turning right makes it quieter | **Settings → Reverse direction**, or calibrate |
 | App volume doesn't change | Make sure the app is playing sound, and check its name under *Playing now* |
